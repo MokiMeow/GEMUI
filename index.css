@@ -514,6 +514,58 @@ input, textarea {
     }
 }
 
+/* API Key Prompt */
+.api-key-prompt {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 12px;
+    animation: fadeInUp 0.8s ease-out 0.2s backwards;
+}
+
+.api-key-prompt-text {
+    font-size: 13px;
+    color: var(--text-muted);
+    margin: 0;
+}
+
+.api-key-prompt-btn {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 10px 18px;
+    background: var(--bg-elevated);
+    border: 1px solid var(--border-default);
+    color: var(--text-primary);
+    font-size: 13px;
+    font-weight: 500;
+    border-radius: var(--radius-full);
+    transition: all var(--transition-base);
+    cursor: pointer;
+}
+
+.api-key-prompt-btn:hover {
+    background: var(--bg-tertiary);
+    border-color: var(--border-strong);
+    transform: translateY(-1px);
+}
+
+.api-key-prompt-btn svg {
+    width: 14px;
+    height: 14px;
+}
+
+.api-key-prompt-link {
+    font-size: 12px;
+    color: var(--text-muted);
+    text-decoration: none;
+    transition: color var(--transition-fast);
+}
+
+.api-key-prompt-link:hover {
+    color: var(--text-secondary);
+}
+
 /* Session Groups */
 .session-group {
     position: absolute;
@@ -1396,14 +1448,7 @@ input, textarea {
 }
 
 .header-btn.needs-key {
-    color: var(--accent-blue);
-    border-color: var(--accent-blue-border);
-    animation: pulse-attention 2s ease-in-out infinite;
-}
-
-@keyframes pulse-attention {
-    0%, 100% { box-shadow: 0 0 0 0 rgba(59, 130, 246, 0); }
-    50% { box-shadow: 0 0 0 4px rgba(59, 130, 246, 0.2); }
+    color: var(--text-secondary);
 }
 
 /* === Modal === */

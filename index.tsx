@@ -1730,9 +1730,32 @@ ${styles}
                     <div className="empty-content">
                         <h1>Flash UI</h1>
                         <p>Creative UI generation in a flash</p>
-                        <button className="surprise-button" onClick={handleSurpriseMe} disabled={isLoading}>
-                            <SparklesIcon /> Surprise Me
-                        </button>
+                        {!apiKey ? (
+                            <div className="api-key-prompt">
+                                <p className="api-key-prompt-text">Add your Gemini API key to get started</p>
+                                <button
+                                    className="api-key-prompt-btn"
+                                    onClick={() => {
+                                        setApiKeyInput('');
+                                        setShowApiKeyModal(true);
+                                    }}
+                                >
+                                    <KeyIcon /> Add API Key
+                                </button>
+                                <a
+                                    href="https://aistudio.google.com/apikey"
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="api-key-prompt-link"
+                                >
+                                    Get free API key →
+                                </a>
+                            </div>
+                        ) : (
+                            <button className="surprise-button" onClick={handleSurpriseMe} disabled={isLoading}>
+                                <SparklesIcon /> Surprise Me
+                            </button>
+                        )}
                     </div>
                 </div>
 
