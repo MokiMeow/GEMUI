@@ -1,0 +1,23 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+*/
+
+export interface Artifact {
+  id: string;
+  styleName: string;
+  html: string;
+  status: 'streaming' | 'complete' | 'error';
+  comments?: Array<{ id: string; elementId: string; text: string; timestamp: number }>;
+}
+
+export interface Session {
+    id: string;
+    prompt: string;
+    timestamp: number;
+    artifacts: Artifact[];
+    favoriteArtifactIds?: string[];
+}
+
+export interface ComponentVariation { name: string; html: string; }
+export interface LayoutOption { name: string; css: string; previewHtml: string; }
