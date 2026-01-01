@@ -1,0 +1,24 @@
+/**
+ * Components barrel export
+ */
+
+// Existing components
+export { default as ArtifactCard } from './ArtifactCard';
+export { default as DottedGlowBackground } from './DottedGlowBackground';
+export { default as SideDrawer } from './SideDrawer';
+
+// New components
+export { Header } from './Header';
+export { ActionMenu } from './ActionMenu';
+export { StyleChipsPanel } from './StyleChipsPanel';
+export { ThemeDropdown } from './ThemeDropdown';
+export { Toast } from './Toast';
+export { EmptyState } from './EmptyState';
+export { CreditsFooter } from './CreditsFooter';
+export { VisualSidebar } from './VisualSidebar';
+
+// Modals
+export { ApiKeyModal, ErrorModal } from './modals';
+
+// Icons
+export * from './Icons';

@@ -1,9 +1,10 @@
 /**
- * @license
- * SPDX-License-Identifier: Apache-2.0
-*/
+ * Artifact Card Component
+ * Displays generated UI artifacts with responsive preview support
+ * @license SPDX-License-Identifier: Apache-2.0
+ */
 
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Artifact } from '../types';
 
 interface ArtifactCardProps {
@@ -13,49 +14,101 @@ interface ArtifactCardProps {
     srcDocOverride?: string;
 }
 
-const ArtifactCard = React.memo(({ 
-    artifact, 
-    isFocused, 
+const GRID_VIEWPORT = { width: 1280, height: 800 };
+const FOCUS_VIEWPORT = { width: 1440, height: 900 };
+
+const ArtifactCard = React.memo(({
+    artifact,
+    isFocused,
     onClick,
-    srcDocOverride
+    srcDocOverride,
 }: ArtifactCardProps) => {
     const codeRef = useRef<HTMLPreElement>(null);
+    const previewRef = useRef<HTMLDivElement>(null);
+    const [previewScale, setPreviewScale] = useState(1);
 
-    // Auto-scroll logic for this specific card
+    // Auto-scroll logic for streaming code
     useEffect(() => {
         if (codeRef.current) {
             codeRef.current.scrollTop = codeRef.current.scrollHeight;
         }
     }, [artifact.html]);
 
-    const isBlurring = artifact.status === 'streaming';
+    // Keep previews in a stable viewport and scale down to fit, so you can see the full layout consistently.
+    useEffect(() => {
+        const el = previewRef.current;
+        if (!el) return;
+        const viewport = isFocused ? FOCUS_VIEWPORT : GRID_VIEWPORT;
+
+        const update = () => {
+            const width = el.clientWidth || 1;
+            const height = el.clientHeight || 1;
+            const scale = Math.min(
+                width / viewport.width,
+                height / viewport.height
+            );
+            setPreviewScale(Math.max(0.1, Math.min(1, scale)));
+        };
+
+        update();
+
+        const ro = new ResizeObserver(() => update());
+        ro.observe(el);
+        return () => ro.disconnect();
+    }, [isFocused]);
+
+    const isStreaming = artifact.status === 'streaming';
+    const isComplete = artifact.status === 'complete' && artifact.html.length > 0;
 
     return (
-        <div 
-            className={`artifact-card ${isFocused ? 'focused' : ''} ${isBlurring ? 'generating' : ''}`}
+        <div
+            className={`artifact-card ${isFocused ? 'focused' : ''} ${isStreaming ? 'generating' : ''}`}
             onClick={onClick}
         >
+            {/* Header - hidden when focused */}
             <div className="artifact-header">
                 <span className="artifact-style-tag">{artifact.styleName}</span>
+                {isComplete && (
+                    <div className="artifact-status-dot" />
+                )}
             </div>
-            <div className="artifact-card-inner">
-                {isBlurring && (
+
+            {/* Content area */}
+            <div className="artifact-card-inner" ref={previewRef}>
+                {/* Streaming overlay with live code preview */}
+                {isStreaming && (
                     <div className="generating-overlay">
                         <pre ref={codeRef} className="code-stream-preview">
                             {artifact.html}
                         </pre>
+                        <div className="generating-indicator">
+                            <div className="generating-pulse" />
+                            <span>Generating...</span>
+                        </div>
                     </div>
                 )}
-                <iframe 
-                    srcDoc={srcDocOverride ?? artifact.html} 
-                    title={artifact.id} 
+
+                {/* The actual iframe */}
+                <iframe
+                    srcDoc={srcDocOverride ?? artifact.html}
+                    title={artifact.id}
                     sandbox="allow-scripts allow-forms allow-modals"
                     referrerPolicy="no-referrer"
                     className="artifact-iframe"
+                    style={{
+                        width: (isFocused ? FOCUS_VIEWPORT : GRID_VIEWPORT).width,
+                        height: (isFocused ? FOCUS_VIEWPORT : GRID_VIEWPORT).height,
+                        left: '50%',
+                        top: '50%',
+                        transform: `translate(-50%, -50%) scale(${previewScale})`,
+                        transformOrigin: '50% 50%',
+                    }}
                 />
             </div>
         </div>
     );
 });
+
+ArtifactCard.displayName = 'ArtifactCard';
 
 export default ArtifactCard;

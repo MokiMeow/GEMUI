@@ -1,0 +1,1280 @@
+/**
+ * Flash UI - Main Application Component
+ * @license SPDX-License-Identifier: Apache-2.0
+ * Created by Mohith | Original concept by Ammaar
+ */
+
+import { GoogleGenAI } from '@google/genai';
+import React, { useState, useCallback, useEffect, useRef } from 'react';
+
+// Types
+import { Artifact, Session, ComponentVariation } from './types';
+import { VisualSelection } from './visualEditor';
+
+// Constants
+import {
+    THEME_PRESETS,
+    ThemePreset,
+    STYLE_CHIPS,
+    StyleChip,
+    INITIAL_PLACEHOLDERS,
+} from './constants/index';
+
+// Hooks
+import { useToast, useApiKey, useSessionStorage, useErrorModal, useFocusNavigation, useKeyboardShortcuts, useOutsideClickClose } from './hooks';
+
+// Utils
+import { generateId } from './utils';
+import { downloadHtml, downloadTextFile, copyToClipboard } from './utils/download';
+import { convertToReact, convertToVue, openInCodeSandbox } from './utils/convert';
+
+// Components
+import {
+    ArtifactCard,
+    DottedGlowBackground,
+    SideDrawer,
+    Header,
+    ActionMenu,
+    StyleChipsPanel,
+    ThemeDropdown,
+    Toast,
+    EmptyState,
+    CreditsFooter,
+    VisualSidebar,
+    ApiKeyModal,
+    ErrorModal,
+    ThinkingIcon,
+    ArrowLeftIcon,
+    ArrowRightIcon,
+    ArrowUpIcon,
+    StopIcon,
+    EditIcon,
+    StarIcon,
+    DownloadIcon,
+    CodeIcon,
+} from './components';
+
+// Utilities
+import { analyzeArtifactHtml } from './artifactTools';
+import { injectVisualEditor } from './visualEditor';
+import {
+    buildLayers,
+    ensureStableIdsAndUserStyle,
+    setTextById,
+    setUserStyles,
+    deleteById,
+    replaceOuterHtmlById,
+    LayerNode,
+} from './flashHtml';
+
+// Icons for input bar
+const PlusIcon = () => (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+        <line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>
+    </svg>
+);
+
+export default function App() {
+    // Session management
+    const {
+        sessions,
+        setSessions,
+        currentSessionIndex,
+        setCurrentSessionIndex,
+        currentSession,
+        clearAllSessions,
+    } = useSessionStorage();
+
+    // Toast notifications
+    const { message: toastMessage, showToast } = useToast();
+
+    // API key management
+    const {
+        apiKey,
+        hasKey: hasApiKey,
+        showModal: showApiKeyModal,
+        inputValue: apiKeyInput,
+        setInputValue: setApiKeyInput,
+        saveKey: saveApiKey,
+        clearKey: clearApiKey,
+        openModal: openApiKeyModal,
+        closeModal: closeApiKeyModal,
+    } = useApiKey();
+
+    // Error modal
+    const { errorModal, hideError, handleApiError } = useErrorModal();
+
+    // UI State
+    const [focusedArtifactIndex, setFocusedArtifactIndex] = useState<number | null>(null);
+    const [inputValue, setInputValue] = useState<string>('');
+    const [isLoading, setIsLoading] = useState<boolean>(false);
+    const [placeholderIndex, setPlaceholderIndex] = useState(0);
+    const [placeholders, setPlaceholders] = useState<string[]>(INITIAL_PLACEHOLDERS);
+    const [mode, setMode] = useState<'chat' | 'visual'>('chat');
+    const [isNewDesignMode, setIsNewDesignMode] = useState<boolean>(false);
+
+    // Drawer state
+    const [drawerState, setDrawerState] = useState<{
+        isOpen: boolean;
+        mode: 'code' | 'variations' | 'history' | 'export' | 'inspect' | null;
+        title: string;
+        data: any;
+    }>({ isOpen: false, mode: null, title: '', data: null });
+
+    // Feature states
+    const [selectedTheme, setSelectedTheme] = useState<ThemePreset>(THEME_PRESETS[0]);
+    const [themeDropdownOpen, setThemeDropdownOpen] = useState<boolean>(false);
+    const [showStyleChips, setShowStyleChips] = useState<boolean>(false);
+    const [exportDropdownOpen, setExportDropdownOpen] = useState<boolean>(false);
+    const [dropdownOpen, setDropdownOpen] = useState<boolean>(false);
+
+    // Visual editing state
+    const [visualSelection, setVisualSelection] = useState<VisualSelection | null>(null);
+    const [visualAiPrompt, setVisualAiPrompt] = useState<string>('');
+    const [visualXrayEnabled, setVisualXrayEnabled] = useState<boolean>(false);
+    const [visualLayers, setVisualLayers] = useState<LayerNode[]>([]);
+    const [visualEditDraft, setVisualEditDraft] = useState({
+        textContent: '',
+        color: '',
+        backgroundColor: '',
+        fontSize: '',
+        padding: '',
+        margin: '',
+        borderRadius: '',
+    });
+
+    // Reference images
+    const [referenceImages, setReferenceImages] = useState<Array<{
+        id: string;
+        dataUrl: string;
+        mimeType: string;
+        base64: string;
+        name: string;
+    }>>([]);
+
+    // Other state
+    const [componentVariations, setComponentVariations] = useState<ComponentVariation[]>([]);
+    const [historyQuery, setHistoryQuery] = useState<string>('');
+    const [favoritesOnly, setFavoritesOnly] = useState<boolean>(false);
+    const [pendingFigmaExport, setPendingFigmaExport] = useState<boolean>(false);
+
+    // Refs
+    const activeGenerationIdRef = useRef<string | null>(null);
+    const historyRef = useRef(new Map<string, { past: string[]; future: string[] }>());
+    const inputRef = useRef<HTMLInputElement>(null);
+    const gridScrollRef = useRef<HTMLDivElement>(null);
+
+    // Computed values
+    const hasStarted = (sessions.length > 0 && !isNewDesignMode) || isLoading;
+    const focusedArtifact = focusedArtifactIndex !== null ? currentSession?.artifacts[focusedArtifactIndex] : null;
+    const visualEditsEnabled = mode === 'visual' && focusedArtifactIndex !== null;
+
+    // Persist "New" state across refresh: if no active session is selected, treat as new design mode.
+    useEffect(() => {
+        setIsNewDesignMode(currentSessionIndex === -1);
+    }, [currentSessionIndex]);
+
+    const isFocusedFavorite = Boolean(
+        focusedArtifact &&
+        currentSession &&
+        Array.isArray(currentSession.favoriteArtifactIds) &&
+        currentSession.favoriteArtifactIds.includes(focusedArtifact.id)
+    );
+
+    // Focus input on mount
+    useEffect(() => { inputRef.current?.focus(); }, []);
+
+    // Cycle placeholders
+    useEffect(() => {
+        const interval = setInterval(() => {
+            setPlaceholderIndex(prev => (prev + 1) % placeholders.length);
+        }, 3000);
+        return () => clearInterval(interval);
+    }, [placeholders.length]);
+
+    // Mobile scroll fix
+    useEffect(() => {
+        if (focusedArtifactIndex !== null && window.innerWidth <= 1024) {
+            if (gridScrollRef.current) gridScrollRef.current.scrollTop = 0;
+            window.scrollTo(0, 0);
+        }
+    }, [focusedArtifactIndex]);
+
+    // PostMessage handler for visual selection
+    const postToFocusedIframe = useCallback((message: any) => {
+        try {
+            const iframe = document.querySelector<HTMLIFrameElement>('.artifact-card.focused iframe.artifact-iframe');
+            if (!iframe?.contentWindow) return false;
+            iframe.contentWindow.postMessage(message, '*');
+            return true;
+        } catch (e) {
+            console.warn('PostMessage failed:', e);
+            return false;
+        }
+    }, []);
+
+    // Visual selection listener
+    useEffect(() => {
+        const onMessage = (e: MessageEvent) => {
+            const data = e.data as any;
+            if (!data || typeof data !== 'object') return;
+            if (data.type === 'flashui:select') {
+                const selection = data as VisualSelection & { type: string };
+                setVisualSelection({
+                    artifactId: selection.artifactId,
+                    flashId: selection.flashId || '',
+                    tagName: selection.tagName || '',
+                    outerHTML: selection.outerHTML || '',
+                    textContent: selection.textContent || '',
+                    hasElementChildren: Boolean(selection.hasElementChildren),
+                    computed: selection.computed || {},
+                    box: selection.box,
+                });
+            }
+            if (data.type === 'flashui:export-tree-result') {
+                if (!pendingFigmaExport) return;
+                setPendingFigmaExport(false);
+                const nodes = Array.isArray(data.nodes) ? data.nodes : [];
+                downloadTextFile('flashui-figma.json', JSON.stringify({ nodes }, null, 2), 'application/json;charset=utf-8');
+                showToast('Downloaded Figma JSON');
+            }
+        };
+        window.addEventListener('message', onMessage);
+        return () => window.removeEventListener('message', onMessage);
+    }, [pendingFigmaExport, showToast]);
+
+    // Update visual edit draft when selection changes
+    useEffect(() => {
+        if (!visualSelection) return;
+        setVisualEditDraft({
+            textContent: visualSelection.textContent || '',
+            color: visualSelection.computed?.color || '',
+            backgroundColor: visualSelection.computed?.backgroundColor || '',
+            fontSize: visualSelection.computed?.fontSize || '',
+            padding: visualSelection.computed?.padding || '',
+            margin: visualSelection.computed?.margin || '',
+            borderRadius: visualSelection.computed?.borderRadius || '',
+        });
+    }, [visualSelection]);
+
+    // Build layers when in visual mode
+    useEffect(() => {
+        if (!visualEditsEnabled || !focusedArtifact) return;
+        setVisualLayers(buildLayers(focusedArtifact.html));
+        postToFocusedIframe({ type: 'flashui:set-xray', artifactId: focusedArtifact.id, enabled: visualXrayEnabled });
+    }, [visualEditsEnabled, focusedArtifact?.id, focusedArtifact?.html, visualXrayEnabled, postToFocusedIframe]);
+
+    // Clear visual state when exiting visual mode
+    useEffect(() => {
+        if (mode !== 'visual' && visualSelection) {
+            if (visualSelection.artifactId) {
+                postToFocusedIframe({ type: 'flashui:clear-selection', artifactId: visualSelection.artifactId });
+            }
+            setVisualSelection(null);
+            setVisualLayers([]);
+        }
+    }, [mode, visualSelection?.artifactId, postToFocusedIframe]);
+
+    const { nextItem, prevItem, canGoBack, canGoForward } = useFocusNavigation({
+        hasStarted,
+        sessions,
+        currentSessionIndex,
+        setCurrentSessionIndex,
+        focusedArtifactIndex,
+        setFocusedArtifactIndex,
+    });
+
+    useKeyboardShortcuts({
+        drawerIsOpen: drawerState.isOpen,
+        dropdownOpen,
+        themeDropdownOpen,
+        exportDropdownOpen,
+        focusedArtifactIndex,
+        onCloseDrawer: () => setDrawerState((s) => ({ ...s, isOpen: false })),
+        onCloseDropdown: () => setDropdownOpen(false),
+        onExitFocus: () => {
+            setFocusedArtifactIndex(null);
+            setMode('chat');
+        },
+        onFocusInput: () => inputRef.current?.focus(),
+        onPrev: prevItem,
+        onNext: nextItem,
+    });
+
+    useOutsideClickClose({
+        dropdownOpen,
+        themeDropdownOpen,
+        exportDropdownOpen,
+        closeDropdown: () => setDropdownOpen(false),
+        closeThemeDropdown: () => setThemeDropdownOpen(false),
+        closeExportDropdown: () => setExportDropdownOpen(false),
+    });
+
+    // Reference image handlers
+    const onReferenceFile = async (file: File | null) => {
+        if (!file) return;
+        if (!file.type.startsWith('image/')) { showToast('Please select an image'); return; }
+        const maxBytes = 2_000_000;
+        if (file.size > maxBytes) { showToast('Image too large (max 2MB)'); return; }
+        const dataUrl = await new Promise<string>((resolve, reject) => {
+            const r = new FileReader();
+            r.onload = () => resolve(String(r.result || ''));
+            r.onerror = () => reject(new Error('read failed'));
+            r.readAsDataURL(file);
+        });
+        const base64 = dataUrl.split(',')[1] || '';
+        const item = { id: generateId(), dataUrl, mimeType: file.type, base64, name: file.name || 'reference' };
+        setReferenceImages((prev) => [...prev, item].slice(0, 5));
+        showToast('Reference added');
+    };
+
+    const removeReference = (id: string) => {
+        setReferenceImages((prev) => prev.filter((r) => r.id !== id));
+    };
+
+    // Copy helper
+    const copyText = useCallback(async (text: string, successMessage: string) => {
+        const success = await copyToClipboard(text);
+        showToast(success ? successMessage : 'Copy failed');
+    }, [showToast]);
+
+    // Generation
+    const handleSendMessage = useCallback(async (manualPrompt?: string) => {
+        const promptToUse = manualPrompt || inputValue;
+        const trimmedInput = promptToUse.trim();
+
+        if (!trimmedInput || isLoading) return;
+        if (!manualPrompt) setInputValue('');
+
+        if (!apiKey) {
+            openApiKeyModal();
+            return;
+        }
+
+        setIsLoading(true);
+        const baseTime = Date.now();
+        const sessionId = generateId();
+        activeGenerationIdRef.current = sessionId;
+
+        const placeholderArtifacts: Artifact[] = Array(3).fill(null).map((_, i) => ({
+            id: `${sessionId}_${i}`,
+            styleName: 'Designing...',
+            html: '',
+            status: 'streaming',
+        }));
+
+        const newSession: Session = {
+            id: sessionId,
+            prompt: trimmedInput,
+            timestamp: baseTime,
+            artifacts: placeholderArtifacts
+        };
+
+        setSessions(prev => [...prev, newSession]);
+        setCurrentSessionIndex(sessions.length);
+        setFocusedArtifactIndex(null);
+        setMode('chat');
+        setIsNewDesignMode(false);
+
+        try {
+            const ai = new GoogleGenAI({ apiKey });
+
+            const themeInstruction = selectedTheme.id !== 'default'
+                ? `Use the "${selectedTheme.name}" color theme with these colors: ${selectedTheme.colors.join(', ')}. ${selectedTheme.description}.`
+                : '';
+
+            const stylePrompt = `Generate 3 distinct, highly evocative design directions for: "${trimmedInput}".
+${themeInstruction}
+**STRICT IP SAFEGUARD:** Never use artist or brand names. Use physical and material metaphors.
+Return ONLY a raw JSON array of 3 creative names (e.g. ["Tactile Risograph Press", "Kinetic Silhouette Balance", "Primary Pigment Gridwork"]).`;
+
+            const styleContents: any[] = [{ role: 'user', parts: [{ text: stylePrompt }] }];
+            referenceImages.slice(0, 4).forEach((img) => {
+                if (img?.base64 && img?.mimeType) styleContents[0].parts.push({ inlineData: { mimeType: img.mimeType, data: img.base64 } });
+            });
+
+            const styleResponse = await ai.models.generateContent({
+                model: 'gemini-3-flash-preview',
+                contents: styleContents
+            });
+
+            let generatedStyles: string[] = [];
+            const styleText = styleResponse.text || '[]';
+            const jsonMatch = styleText.match(/\[[\s\S]*\]/);
+            if (jsonMatch) {
+                try { generatedStyles = JSON.parse(jsonMatch[0]); } catch (e) {}
+            }
+            if (!generatedStyles || generatedStyles.length < 3) {
+                generatedStyles = ["Primary Pigment Gridwork", "Tactile Risograph Layering", "Kinetic Silhouette Balance"];
+            }
+            generatedStyles = generatedStyles.slice(0, 3);
+
+            setSessions(prev => prev.map(s => s.id !== sessionId ? s : {
+                ...s,
+                artifacts: s.artifacts.map((art, i) => ({ ...art, styleName: generatedStyles[i] }))
+            }));
+
+            const generateArtifact = async (artifact: Artifact, styleInstruction: string) => {
+                try {
+                    const prompt = `
+You are Flash UI. Create a stunning, high-fidelity UI component for: "${trimmedInput}".
+
+**CONCEPTUAL DIRECTION: ${styleInstruction}**
+${themeInstruction ? `**COLOR THEME: ${themeInstruction}**` : ''}
+
+**VISUAL EXECUTION RULES:**
+1. **Materiality**: Use the specified metaphor to drive every CSS choice. (e.g. if Risograph, use \`feTurbulence\` for grain and \`mix-blend-mode: multiply\` for ink layering).
+2. **Typography**: Use high-quality web fonts. Pair a bold sans-serif with a refined monospace for data.
+3. **Motion**: Include subtle, high-performance CSS/JS animations (hover transitions, entry reveals).
+4. **IP SAFEGUARD**: No artist names or trademarks.
+5. **Layout**: Be bold with negative space and hierarchy. Avoid generic cards.
+
+Return ONLY RAW HTML. No markdown fences.
+          `.trim();
+
+                    const contents: any[] = [{ parts: [{ text: prompt }], role: "user" }];
+                    referenceImages.slice(0, 4).forEach((img) => {
+                        if (img?.base64 && img?.mimeType) contents[0].parts.push({ inlineData: { mimeType: img.mimeType, data: img.base64 } });
+                    });
+
+                    const responseStream = await ai.models.generateContentStream({
+                        model: 'gemini-3-flash-preview',
+                        contents,
+                    });
+
+                    let accumulatedHtml = '';
+                    let lastUiUpdate = 0;
+                    for await (const chunk of responseStream) {
+                        if (activeGenerationIdRef.current !== sessionId) return;
+                        const text = chunk.text;
+                        if (typeof text === 'string') {
+                            accumulatedHtml += text;
+                            const now = Date.now();
+                            if (now - lastUiUpdate > 50) {
+                                lastUiUpdate = now;
+                                setSessions(prev => prev.map(sess =>
+                                    sess.id === sessionId ? {
+                                        ...sess,
+                                        artifacts: sess.artifacts.map(art =>
+                                            art.id === artifact.id ? { ...art, html: accumulatedHtml } : art
+                                        )
+                                    } : sess
+                                ));
+                            }
+                        }
+                    }
+
+                    if (activeGenerationIdRef.current !== sessionId) return;
+                    let finalHtml = accumulatedHtml.trim();
+                    if (finalHtml.startsWith('```html')) finalHtml = finalHtml.substring(7).trimStart();
+                    if (finalHtml.startsWith('```')) finalHtml = finalHtml.substring(3).trimStart();
+                    if (finalHtml.endsWith('```')) finalHtml = finalHtml.substring(0, finalHtml.length - 3).trimEnd();
+
+                    setSessions(prev => prev.map(sess =>
+                        sess.id === sessionId ? {
+                            ...sess,
+                            artifacts: sess.artifacts.map(art =>
+                                art.id === artifact.id ? { ...art, html: finalHtml, status: finalHtml ? 'complete' : 'error' } : art
+                            )
+                        } : sess
+                    ));
+                } catch (e: any) {
+                    setSessions(prev => prev.map(sess =>
+                        sess.id === sessionId ? {
+                            ...sess,
+                            artifacts: sess.artifacts.map(art =>
+                                art.id === artifact.id ? { ...art, html: `<div style="color: #ff6b6b; padding: 20px;">Error: ${e.message}</div>`, status: 'error' } : art
+                            )
+                        } : sess
+                    ));
+                }
+            };
+
+            await Promise.all(placeholderArtifacts.map((art, i) => generateArtifact(art, generatedStyles[i])));
+
+        } catch (e: any) {
+            handleApiError(e);
+            setSessions(prev => prev.map(sess =>
+                sess.id === sessionId ? {
+                    ...sess,
+                    artifacts: sess.artifacts.map(art => (
+                        art.status === 'streaming'
+                            ? { ...art, html: `<div style="color: #ff6b6b; padding: 20px; font-family: system-ui;">Generation failed. Please try again.</div>`, status: 'error' as const }
+                            : art
+                    ))
+                } : sess
+            ));
+        } finally {
+            if (activeGenerationIdRef.current === sessionId) {
+                activeGenerationIdRef.current = null;
+                setIsLoading(false);
+            }
+            setTimeout(() => inputRef.current?.focus(), 100);
+        }
+    }, [inputValue, isLoading, apiKey, sessions.length, referenceImages, selectedTheme, openApiKeyModal, handleApiError, setSessions, setCurrentSessionIndex]);
+
+    const stopGeneration = () => {
+        const generationId = activeGenerationIdRef.current;
+        activeGenerationIdRef.current = null;
+        setIsLoading(false);
+        if (generationId) {
+            setSessions(prev => prev.map(sess =>
+                sess.id === generationId ? {
+                    ...sess,
+                    artifacts: sess.artifacts.map(a =>
+                        a.status === 'streaming' ? { ...a, status: 'error', html: a.html || '<div style="padding:16px;color:#a1a1aa;">Stopped.</div>' } : a
+                    )
+                } : sess
+            ));
+        }
+        showToast('Stopped');
+    };
+
+    const handleSurpriseMe = () => {
+        const currentPrompt = placeholders[placeholderIndex];
+        setInputValue(currentPrompt);
+        handleSendMessage(currentPrompt);
+    };
+
+    const handleKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
+        if (event.key === 'Enter' && !isLoading) {
+            event.preventDefault();
+            handleSendMessage();
+        } else if (event.key === 'Tab' && !inputValue && !isLoading) {
+            event.preventDefault();
+            setInputValue(placeholders[placeholderIndex]);
+        }
+    };
+
+    // Visual editing helpers
+    const pushHistory = useCallback((artifactId: string, html: string) => {
+        const entry = historyRef.current.get(artifactId) || { past: [], future: [] };
+        entry.past.push(html);
+        if (entry.past.length > 25) entry.past.shift();
+        entry.future = [];
+        historyRef.current.set(artifactId, entry);
+    }, []);
+
+    const applyArtifactHtml = useCallback((artifactId: string, nextHtml: string) => {
+        if (!currentSession) return;
+        const current = currentSession.artifacts.find((a) => a.id === artifactId);
+        if (!current) return;
+        pushHistory(artifactId, current.html);
+        setSessions((prev) =>
+            prev.map((s) =>
+                s.id === currentSession.id
+                    ? { ...s, artifacts: s.artifacts.map((a) => (a.id === artifactId ? { ...a, html: nextHtml, status: 'complete' } : a)) }
+                    : s
+            )
+        );
+    }, [currentSession, pushHistory, setSessions]);
+
+    const canUndo = focusedArtifact ? (historyRef.current.get(focusedArtifact.id)?.past.length || 0) > 0 : false;
+    const canRedo = focusedArtifact ? (historyRef.current.get(focusedArtifact.id)?.future.length || 0) > 0 : false;
+
+    const undoVisual = () => {
+        if (!focusedArtifact) return;
+        const entry = historyRef.current.get(focusedArtifact.id);
+        if (!entry || entry.past.length === 0) return;
+        const prevHtml = entry.past.pop() as string;
+        entry.future.push(focusedArtifact.html);
+        historyRef.current.set(focusedArtifact.id, entry);
+        setSessions((prev) =>
+            prev.map((s) =>
+                s.id === currentSession?.id
+                    ? { ...s, artifacts: s.artifacts.map((a) => (a.id === focusedArtifact.id ? { ...a, html: prevHtml, status: 'complete' } : a)) }
+                    : s
+            )
+        );
+    };
+
+    const redoVisual = () => {
+        if (!focusedArtifact) return;
+        const entry = historyRef.current.get(focusedArtifact.id);
+        if (!entry || entry.future.length === 0) return;
+        const nextHtml = entry.future.pop() as string;
+        entry.past.push(focusedArtifact.html);
+        historyRef.current.set(focusedArtifact.id, entry);
+        setSessions((prev) =>
+            prev.map((s) =>
+                s.id === currentSession?.id
+                    ? { ...s, artifacts: s.artifacts.map((a) => (a.id === focusedArtifact.id ? { ...a, html: nextHtml, status: 'complete' } : a)) }
+                    : s
+            )
+        );
+    };
+
+    const deleteSelected = () => {
+        if (!visualSelection || !focusedArtifact || visualSelection.artifactId !== focusedArtifact.id) return;
+        const updated = deleteById(focusedArtifact.html, visualSelection.flashId);
+        if (!updated) return showToast('Could not delete');
+        applyArtifactHtml(focusedArtifact.id, updated);
+        setVisualSelection(null);
+        postToFocusedIframe({ type: 'flashui:clear-selection', artifactId: focusedArtifact.id });
+        showToast('Deleted');
+    };
+
+    const applyDraftText = () => {
+        if (!visualSelection || !focusedArtifact || visualSelection.artifactId !== focusedArtifact.id) return;
+        const updated = setTextById(focusedArtifact.html, visualSelection.flashId, visualEditDraft.textContent);
+        if (!updated) return showToast('Could not apply');
+        applyArtifactHtml(focusedArtifact.id, updated);
+        showToast('Applied');
+    };
+
+    const applyDraftStyles = () => {
+        if (!visualSelection || !focusedArtifact || visualSelection.artifactId !== focusedArtifact.id) return;
+        const updated = setUserStyles(focusedArtifact.html, visualSelection.flashId, {
+            color: visualEditDraft.color || '',
+            'background-color': visualEditDraft.backgroundColor || '',
+            'font-size': visualEditDraft.fontSize || '',
+            padding: visualEditDraft.padding || '',
+            margin: visualEditDraft.margin || '',
+            'border-radius': visualEditDraft.borderRadius || '',
+        });
+        if (!updated) return showToast('Could not apply');
+        applyArtifactHtml(focusedArtifact.id, updated);
+        showToast('Applied');
+    };
+
+    const runVisualAiEdit = async () => {
+        if (!currentSession || !focusedArtifact || !visualSelection) return;
+        const instruction = visualAiPrompt.trim();
+        if (!instruction) return;
+        if (!apiKey) {
+            openApiKeyModal();
+            return;
+        }
+        setIsLoading(true);
+        try {
+            const ai = new GoogleGenAI({ apiKey });
+
+            const prompt = `You are Flash UI. The user selected a specific element and wants to edit ONLY that element.
+Return ONLY raw JSON: { "ops": [ ... ] }
+Allowed ops for id "${visualSelection.flashId}":
+1) { "type": "setText", "id": "...", "text": "..." }
+2) { "type": "setStyle", "id": "...", "style": { "color": "...", "background-color": "...", "font-size": "...", "padding": "...", "margin": "...", "border-radius": "..." } }
+3) { "type": "replaceOuterHTML", "id": "...", "outerHTML": "..." }
+4) { "type": "delete", "id": "..." }
+User instruction: ${instruction}
+Selected element: ${visualSelection.outerHTML}`;
+
+            const response = await ai.models.generateContent({
+                model: 'gemini-3-flash-preview',
+                contents: [{ role: 'user', parts: [{ text: prompt }] }],
+            });
+
+            const text = (response.text || '').trim();
+            const jsonMatch = text.match(/\{[\s\S]*\}/);
+            if (!jsonMatch) { showToast('AI returned invalid JSON'); return; }
+            const parsed = JSON.parse(jsonMatch[0]) as any;
+            const ops = Array.isArray(parsed?.ops) ? parsed.ops : [];
+            if (ops.length === 0) { showToast('No ops returned'); return; }
+
+            let updatedHtml = focusedArtifact.html;
+            const allowedStyleKeys = new Set(['color', 'background-color', 'font-size', 'padding', 'margin', 'border-radius']);
+
+            for (const op of ops) {
+                if (!op || typeof op !== 'object') continue;
+                if (op.id !== visualSelection.flashId) continue;
+                if (op.type === 'setText' && typeof op.text === 'string') {
+                    const next = setTextById(updatedHtml, op.id, op.text.slice(0, 4000));
+                    if (next) updatedHtml = next;
+                } else if (op.type === 'setStyle' && op.style && typeof op.style === 'object') {
+                    const filtered: Record<string, string> = {};
+                    for (const [k, v] of Object.entries(op.style)) {
+                        if (!allowedStyleKeys.has(k)) continue;
+                        if (typeof v !== 'string') continue;
+                        filtered[k] = v.slice(0, 200);
+                    }
+                    const next = setUserStyles(updatedHtml, op.id, filtered);
+                    if (next) updatedHtml = next;
+                } else if (op.type === 'delete') {
+                    const next = deleteById(updatedHtml, op.id);
+                    if (next) updatedHtml = next;
+                } else if (op.type === 'replaceOuterHTML' && typeof op.outerHTML === 'string') {
+                    const next = replaceOuterHtmlById(updatedHtml, op.id, op.outerHTML);
+                    if (next) updatedHtml = next;
+                }
+            }
+
+            if (updatedHtml === focusedArtifact.html) { showToast('No changes applied'); return; }
+            applyArtifactHtml(focusedArtifact.id, updatedHtml);
+            setVisualAiPrompt('');
+            showToast('Applied AI edit');
+        } catch (e: any) {
+            handleApiError(e);
+        } finally {
+            setIsLoading(false);
+        }
+    };
+
+    // Prepare HTML when entering visual mode
+    const handleEnterVisualMode = () => {
+        if (!currentSession || focusedArtifactIndex === null) return;
+        const artifact = currentSession.artifacts[focusedArtifactIndex];
+        const normalized = ensureStableIdsAndUserStyle(artifact.html);
+        if (normalized !== artifact.html) {
+            setSessions((prev) =>
+                prev.map((s) =>
+                    s.id === currentSession.id
+                        ? { ...s, artifacts: s.artifacts.map((a) => (a.id === artifact.id ? { ...a, html: normalized, status: 'complete' } : a)) }
+                        : s
+                )
+            );
+        }
+        setMode('visual');
+        setVisualSelection(null);
+        setVisualAiPrompt('');
+        showToast('Click an element to edit');
+    };
+
+    // Apply quick style chip
+    const applyStyleChip = async (chip: StyleChip) => {
+        if (!currentSession || focusedArtifactIndex === null) return;
+        const artifact = currentSession.artifacts[focusedArtifactIndex];
+        if (!apiKey) {
+            openApiKeyModal();
+            return;
+        }
+        setIsLoading(true);
+        try {
+            const ai = new GoogleGenAI({ apiKey });
+
+            const prompt = `You are Flash UI. Take this existing HTML and ${chip.prompt}.
+Keep the same overall structure but apply the style transformation.
+Return ONLY the modified RAW HTML. No markdown fences. No explanations.
+
+Original HTML:
+${artifact.html}`;
+
+            const response = await ai.models.generateContent({
+                model: 'gemini-3-flash-preview',
+                contents: [{ role: 'user', parts: [{ text: prompt }] }],
+            });
+
+            let newHtml = (response.text || '').trim();
+            if (newHtml.startsWith('```html')) newHtml = newHtml.substring(7).trimStart();
+            if (newHtml.startsWith('```')) newHtml = newHtml.substring(3).trimStart();
+            if (newHtml.endsWith('```')) newHtml = newHtml.substring(0, newHtml.length - 3).trimEnd();
+
+            if (newHtml && newHtml !== artifact.html) {
+                applyArtifactHtml(artifact.id, newHtml);
+                showToast(`Applied: ${chip.label}`);
+            } else {
+                showToast('No changes applied');
+            }
+        } catch (e: any) {
+            handleApiError(e);
+        } finally {
+            setIsLoading(false);
+        }
+    };
+
+    // Variations
+    const handleGenerateVariations = useCallback(async () => {
+        if (!currentSession || focusedArtifactIndex === null) return;
+        const currentArtifact = currentSession.artifacts[focusedArtifactIndex];
+
+        if (!apiKey) {
+            openApiKeyModal();
+            return;
+        }
+
+        setIsLoading(true);
+        setComponentVariations([]);
+        setDrawerState({ isOpen: true, mode: 'variations', title: 'Variations', data: currentArtifact.id });
+
+        try {
+            const ai = new GoogleGenAI({ apiKey });
+
+            const prompt = `
+You are a master UI/UX designer. Generate 3 RADICAL CONCEPTUAL VARIATIONS of: "${currentSession.prompt}".
+
+**STRICT IP SAFEGUARD:**
+No names of artists.
+Instead, describe the *Physicality* and *Material Logic* of the UI.
+
+**CREATIVE GUIDANCE (Use these as EXAMPLES of how to describe style, but INVENT YOUR OWN):**
+1. Example: "Asymmetrical Primary Grid" (Heavy black strokes, rectilinear structure, flat primary pigments, high-contrast white space).
+2. Example: "Suspended Kinetic Mobile" (Delicate wire-thin connections, floating organic primary shapes, slow-motion balance, white-void background).
+3. Example: "Grainy Risograph Press" (Overprinted translucent inks, dithered grain textures, monochromatic color depth, raw paper substrate).
+4. Example: "Volumetric Spectral Fluid" (Generative morphing gradients, soft-focus diffusion, bioluminescent light sources, spectral chromatic aberration).
+
+**YOUR TASK:**
+For EACH variation:
+- Invent a unique design persona name based on a NEW physical metaphor.
+- Rewrite the prompt to fully adopt that metaphor's visual language.
+- Generate high-fidelity HTML/CSS.
+
+Return ONLY a raw JSON array: [{ "name": "Persona Name", "html": "..." }]
+        `.trim();
+
+            const response = await ai.models.generateContent({
+                model: 'gemini-3-flash-preview',
+                contents: [{ parts: [{ text: prompt }], role: 'user' }],
+                config: { temperature: 1.2 }
+            });
+
+            const text = response.text || '[]';
+            const jsonMatch = text.match(/\[[\s\S]*\]/);
+            if (!jsonMatch) throw new Error('Failed to parse variations JSON.');
+            const parsed = JSON.parse(jsonMatch[0]) as Array<{ name?: string; html?: string }>;
+            const cleaned = (Array.isArray(parsed) ? parsed : [])
+                .filter((v) => typeof v?.name === 'string' && typeof v?.html === 'string')
+                .slice(0, 3)
+                .map((v) => ({ name: v.name as string, html: v.html as string }));
+            setComponentVariations(cleaned);
+        } catch (e: any) {
+            handleApiError(e);
+        } finally {
+            setIsLoading(false);
+        }
+    }, [currentSession, focusedArtifactIndex, apiKey, openApiKeyModal, handleApiError]);
+
+    const applyVariation = (html: string) => {
+        if (focusedArtifactIndex === null) return;
+        setSessions(prev => prev.map((sess, i) =>
+            i === currentSessionIndex ? {
+                ...sess,
+                artifacts: sess.artifacts.map((art, j) =>
+                    j === focusedArtifactIndex ? { ...art, html, status: 'complete' } : art
+                )
+            } : sess
+        ));
+        setDrawerState(s => ({ ...s, isOpen: false }));
+    };
+
+    // Drawer handlers
+    const handleShowCode = () => {
+        if (currentSession && focusedArtifactIndex !== null) {
+            const artifact = currentSession.artifacts[focusedArtifactIndex];
+            setDrawerState({ isOpen: true, mode: 'code', title: 'Source Code', data: artifact.html });
+        }
+    };
+
+    const handleShowInspect = () => {
+        if (!currentSession) return;
+        const artifact = focusedArtifactIndex !== null ? currentSession.artifacts[focusedArtifactIndex] : null;
+        setDrawerState({ isOpen: true, mode: 'inspect', title: 'Inspect', data: { session: currentSession, artifact } });
+    };
+
+    const handleShowHistory = () => {
+        setDrawerState({ isOpen: true, mode: 'history', title: 'History', data: null });
+    };
+
+    // Favorite toggle
+    const toggleFavorite = () => {
+        if (!currentSession || !focusedArtifact) return;
+        setSessions((prev) => prev.map((s) => {
+            if (s.id !== currentSession.id) return s;
+            const ids = Array.isArray(s.favoriteArtifactIds) ? s.favoriteArtifactIds : [];
+            const next = ids.includes(focusedArtifact.id) ? ids.filter((x) => x !== focusedArtifact.id) : [...ids, focusedArtifact.id];
+            return { ...s, favoriteArtifactIds: next };
+        }));
+        showToast(isFocusedFavorite ? 'Removed favorite' : 'Saved favorite');
+    };
+
+    // New design handler
+    const handleNewDesign = () => {
+        // Keep existing sessions (history), but start a fresh "page" state.
+        // Setting index to -1 hides all sessions via the positioning classes.
+        setIsNewDesignMode(true);
+        setCurrentSessionIndex(-1);
+        setFocusedArtifactIndex(null);
+        setMode('chat');
+        setInputValue('');
+        setReferenceImages([]);
+        setShowStyleChips(false);
+        setDropdownOpen(false);
+        setExportDropdownOpen(false);
+        setThemeDropdownOpen(false);
+        setDrawerState((s) => ({ ...s, isOpen: false }));
+        setTimeout(() => inputRef.current?.focus(), 100);
+    };
+
+    const isLoadingDrawer = isLoading && drawerState.mode === 'variations' && componentVariations.length === 0;
+
+    return (
+        <>
+            <Toast message={toastMessage} />
+
+            <Header
+                hasStarted={hasStarted}
+                hasApiKey={hasApiKey}
+                showApiKeyButton={focusedArtifactIndex === null}
+                onNewDesign={handleNewDesign}
+                onShowHistory={handleShowHistory}
+                onOpenApiKeyModal={() => openApiKeyModal()}
+            />
+
+            <ApiKeyModal
+                isOpen={showApiKeyModal}
+                onClose={closeApiKeyModal}
+                inputValue={apiKeyInput}
+                onInputChange={setApiKeyInput}
+                onSave={() => {
+                    if (saveApiKey(apiKeyInput)) {
+                        showToast('API key saved');
+                    }
+                }}
+                onClear={() => {
+                    clearApiKey();
+                    showToast('API key removed');
+                }}
+                hasExistingKey={hasApiKey}
+            />
+
+            <ErrorModal
+                state={errorModal}
+                onClose={hideError}
+                onChangeApiKey={() => {
+                    hideError();
+                    openApiKeyModal(apiKey);
+                }}
+            />
+
+            <SideDrawer
+                isOpen={drawerState.isOpen}
+                onClose={() => setDrawerState(s => ({ ...s, isOpen: false }))}
+                title={drawerState.title}
+            >
+                {isLoadingDrawer && (
+                    <div className="loading-state">
+                        <ThinkingIcon /> Designing variations...
+                    </div>
+                )}
+
+                {drawerState.mode === 'code' && (
+                    <pre className="code-block"><code>{drawerState.data}</code></pre>
+                )}
+
+                {drawerState.mode === 'variations' && (
+                    <div className="variations-grid">
+                        {componentVariations.map((v, i) => (
+                            <div key={i} className="variation-card" onClick={() => applyVariation(v.html)}>
+                                <div className="variation-preview">
+                                    <iframe srcDoc={v.html} title={v.name} sandbox="allow-scripts" referrerPolicy="no-referrer" />
+                                </div>
+                                <div className="variation-label">{v.name}</div>
+                            </div>
+                        ))}
+                    </div>
+                )}
+
+                {drawerState.mode === 'history' && (
+                    <div className="history-list">
+                        {sessions.length === 0 ? (
+                            <div className="drawer-hint">No saved sessions yet.</div>
+                        ) : (
+                            <>
+                                <div className="history-toolbar">
+                                    <input
+                                        className="history-search"
+                                        value={historyQuery}
+                                        onChange={(e) => setHistoryQuery(e.target.value)}
+                                        placeholder="Search prompts…"
+                                    />
+                                    <button className={`chip ${favoritesOnly ? 'active' : ''}`} onClick={() => setFavoritesOnly((v) => !v)}>
+                                        <StarIcon filled={favoritesOnly} /> Favorites
+                                    </button>
+                                </div>
+                                <div className="history-actions">
+                                    <button onClick={() => {
+                                        clearAllSessions();
+                                        historyRef.current.clear();
+                                        setDrawerState(s => ({ ...s, isOpen: false }));
+                                        showToast('Cleared');
+                                    }}>
+                                        Clear all
+                                    </button>
+                                </div>
+                                {sessions.slice().reverse()
+                                    .filter((s) => {
+                                        const q = historyQuery.trim().toLowerCase();
+                                        if (q && !s.prompt.toLowerCase().includes(q)) return false;
+                                        if (favoritesOnly && (!Array.isArray(s.favoriteArtifactIds) || s.favoriteArtifactIds.length === 0)) return false;
+                                        return true;
+                                    })
+                                    .map((s) => {
+                                        const isActive = s.id === sessions[currentSessionIndex]?.id;
+                                        const date = new Date(s.timestamp).toLocaleString();
+                                        const favCount = Array.isArray(s.favoriteArtifactIds) ? s.favoriteArtifactIds.length : 0;
+                                        return (
+                                            <button
+                                                key={s.id}
+                                                className={`history-item ${isActive ? 'active' : ''}`}
+                                                onClick={() => {
+                                                    const idx = sessions.findIndex((x) => x.id === s.id);
+                                                    setCurrentSessionIndex(idx);
+                                                    setFocusedArtifactIndex(null);
+                                                    setIsNewDesignMode(false);
+                                                    setDrawerState(st => ({ ...st, isOpen: false }));
+                                                }}
+                                            >
+                                                <div className="history-prompt">{s.prompt}</div>
+                                                <div className="history-meta">{date}{favCount > 0 ? ` • ${favCount} fav` : ''}</div>
+                                            </button>
+                                        );
+                                    })}
+                            </>
+                        )}
+                    </div>
+                )}
+
+                {drawerState.mode === 'inspect' && (
+                    <div>
+                        {(() => {
+                            const payload = drawerState.data as { session?: Session; artifact?: Artifact | null } | null;
+                            const artifact = payload?.artifact;
+                            if (!artifact) return <div className="drawer-hint">Select a card first to inspect.</div>;
+                            const analysis = analyzeArtifactHtml(artifact.html);
+                            return (
+                                <>
+                                    <div className="inspect-section">
+                                        <div className="inspect-title">Design Tokens</div>
+                                        <div className="inspect-grid">
+                                            <div className="inspect-card">
+                                                <div className="inspect-label">Colors</div>
+                                                <div className="token-list">{analysis.tokens.colors.map((c) => <code key={c}>{c}</code>)}</div>
+                                            </div>
+                                            <div className="inspect-card">
+                                                <div className="inspect-label">Typography</div>
+                                                <div className="token-list">{analysis.tokens.fontFamilies.map((f) => <code key={f}>{f}</code>)}</div>
+                                            </div>
+                                        </div>
+                                    </div>
+                                    <div className="drawer-actions">
+                                        <button className="drawer-btn" onClick={() => downloadHtml('artifact.html', artifact.html)}><DownloadIcon /> Download HTML</button>
+                                    </div>
+                                </>
+                            );
+                        })()}
+                    </div>
+                )}
+            </SideDrawer>
+
+            <VisualSidebar
+                isOpen={visualEditsEnabled}
+                visualSelection={visualSelection}
+                visualEditDraft={visualEditDraft}
+                visualAiPrompt={visualAiPrompt}
+                visualXrayEnabled={visualXrayEnabled}
+                isLoading={isLoading}
+                canUndo={canUndo}
+                canRedo={canRedo}
+                onClose={() => setMode('chat')}
+                onDraftChange={(draft) => setVisualEditDraft(d => ({ ...d, ...draft }))}
+                onAiPromptChange={setVisualAiPrompt}
+                onApplyText={applyDraftText}
+                onApplyStyles={applyDraftStyles}
+                onRunAiEdit={runVisualAiEdit}
+                onDeleteSelected={deleteSelected}
+                onUndo={undoVisual}
+                onRedo={redoVisual}
+                onToggleXray={() => setVisualXrayEnabled(v => !v)}
+            />
+
+            <div className="immersive-app">
+                <DottedGlowBackground
+                    gap={24}
+                    radius={1.5}
+                    color="rgba(255, 255, 255, 0.02)"
+                    glowColor="rgba(255, 255, 255, 0.15)"
+                    speedScale={0.5}
+                />
+
+                <div className={`stage-container ${focusedArtifactIndex !== null ? 'mode-focus' : 'mode-split'} ${visualEditsEnabled ? 'with-sidebar' : ''}`}>
+                    <EmptyState
+                        hasStarted={hasStarted}
+                        hasApiKey={hasApiKey}
+                        isLoading={isLoading}
+                        onAddApiKey={() => openApiKeyModal()}
+                        onSurpriseMe={handleSurpriseMe}
+                    />
+
+                    {sessions.map((session, sIndex) => {
+                        let positionClass = 'hidden';
+                        if (sIndex === currentSessionIndex) positionClass = 'active-session';
+                        else if (sIndex < currentSessionIndex) positionClass = 'past-session';
+                        else if (sIndex > currentSessionIndex) positionClass = 'future-session';
+
+                        return (
+                            <div key={session.id} className={`session-group ${positionClass}`}>
+                                <div className="artifact-grid" ref={sIndex === currentSessionIndex ? gridScrollRef : null}>
+                                    {session.artifacts.map((artifact, aIndex) => {
+                                        const isFocused = focusedArtifactIndex === aIndex;
+                                        return (
+                                            <ArtifactCard
+                                                key={artifact.id}
+                                                artifact={artifact}
+                                                isFocused={isFocused}
+                                                onClick={() => setFocusedArtifactIndex(aIndex)}
+                                                srcDocOverride={
+                                                    (visualEditsEnabled || pendingFigmaExport) && isFocused
+                                                        ? injectVisualEditor(artifact.html, artifact.id)
+                                                        : undefined
+                                                }
+                                            />
+                                        );
+                                    })}
+                                </div>
+                            </div>
+                        );
+                    })}
+
+                    <ActionMenu
+                        isVisualMode={mode === 'visual'}
+                        showStyleChips={showStyleChips}
+                        isFavorite={isFocusedFavorite}
+                        exportDropdownOpen={exportDropdownOpen}
+                        moreDropdownOpen={dropdownOpen}
+                        onGridView={() => setFocusedArtifactIndex(null)}
+                        onToggleVisualMode={() => mode === 'visual' ? setMode('chat') : handleEnterVisualMode()}
+                        onToggleStyleChips={() => setShowStyleChips(!showStyleChips)}
+                        onToggleFavorite={toggleFavorite}
+                        onToggleExportDropdown={() => setExportDropdownOpen(!exportDropdownOpen)}
+                        onToggleMoreDropdown={() => setDropdownOpen(!dropdownOpen)}
+                        onCopyHtml={() => {
+                            if (focusedArtifact) copyText(focusedArtifact.html, 'HTML copied');
+                            setExportDropdownOpen(false);
+                        }}
+                        onCopyReact={() => {
+                            if (focusedArtifact) copyText(convertToReact(focusedArtifact.html), 'React component copied');
+                            setExportDropdownOpen(false);
+                        }}
+                        onCopyVue={() => {
+                            if (focusedArtifact) copyText(convertToVue(focusedArtifact.html), 'Vue component copied');
+                            setExportDropdownOpen(false);
+                        }}
+                        onDownloadHtml={() => {
+                            if (focusedArtifact) downloadHtml('flash-ui-export.html', focusedArtifact.html);
+                            setExportDropdownOpen(false);
+                        }}
+                        onOpenCodeSandbox={() => {
+                            if (focusedArtifact) {
+                                openInCodeSandbox(focusedArtifact.html);
+                                showToast('Opening CodeSandbox...');
+                            }
+                            setExportDropdownOpen(false);
+                        }}
+                        onGenerateVariations={() => { handleGenerateVariations(); setDropdownOpen(false); }}
+                        onShowCode={() => { handleShowCode(); setDropdownOpen(false); }}
+                        onShowInspect={() => { handleShowInspect(); setDropdownOpen(false); }}
+                    />
+
+                    <StyleChipsPanel
+                        isOpen={showStyleChips && focusedArtifactIndex !== null}
+                        isLoading={isLoading}
+                        onClose={() => setShowStyleChips(false)}
+                        onApplyChip={applyStyleChip}
+                    />
+                </div>
+
+                {/* Navigation Arrows */}
+                {canGoBack && (
+                    <button className="nav-arrow left" onClick={prevItem} aria-label="Previous">
+                        <ArrowLeftIcon />
+                    </button>
+                )}
+                {canGoForward && (
+                    <button className="nav-arrow right" onClick={nextItem} aria-label="Next">
+                        <ArrowRightIcon />
+                    </button>
+                )}
+
+                <CreditsFooter />
+
+                {/* Bottom Input Bar */}
+                <div className="bottom-bar">
+                    <div className={`input-container ${isLoading ? 'loading' : ''}`}>
+                        {focusedArtifactIndex !== null && (
+                            <button
+                                className={`visual-edit-btn ${mode === 'visual' ? 'active' : ''}`}
+                                onClick={() => mode === 'visual' ? setMode('chat') : handleEnterVisualMode()}
+                                title={mode === 'visual' ? 'Exit Visual' : 'Visual edits'}
+                            >
+                                <EditIcon />
+                            </button>
+                        )}
+
+                        {referenceImages.length > 0 && (
+                            <div className="ref-images">
+                                {referenceImages.map((img) => (
+                                    <div key={img.id} className="ref-thumb">
+                                        <img src={img.dataUrl} alt={img.name} />
+                                        <button className="ref-thumb-remove" onClick={() => removeReference(img.id)}>×</button>
+                                    </div>
+                                ))}
+                            </div>
+                        )}
+
+                        <label className="attach-btn" title="Attach reference">
+                            <input
+                                type="file"
+                                accept="image/*"
+                                multiple
+                                onChange={(e) => {
+                                    const files = e.target.files;
+                                    if (files) {
+                                        Array.from(files).forEach((f: File) => onReferenceFile(f));
+                                    }
+                                }}
+                                disabled={isLoading}
+                            />
+                            <PlusIcon />
+                        </label>
+
+                        <ThemeDropdown
+                            selectedTheme={selectedTheme}
+                            isOpen={themeDropdownOpen}
+                            isDisabled={isLoading}
+                            onToggle={() => setThemeDropdownOpen(!themeDropdownOpen)}
+                            onSelect={(theme) => {
+                                setSelectedTheme(theme);
+                                setThemeDropdownOpen(false);
+                            }}
+                        />
+
+                        <div className="input-field-wrap">
+                            {!isLoading ? (
+                                <>
+                                    {!inputValue && (
+                                        <div className="input-placeholder" key={placeholderIndex}>
+                                            <span>{placeholders[placeholderIndex]}</span>
+                                            <span className="tab-hint">Tab</span>
+                                        </div>
+                                    )}
+                                    <input
+                                        ref={inputRef}
+                                        className="input-field"
+                                        type="text"
+                                        value={inputValue}
+                                        onChange={(e) => setInputValue(e.target.value)}
+                                        onKeyDown={handleKeyDown}
+                                        disabled={isLoading}
+                                    />
+                                </>
+                            ) : (
+                                <div className="loading-indicator">
+                                    <span className="loading-text">{currentSession?.prompt}</span>
+                                    <ThinkingIcon />
+                                </div>
+                            )}
+                        </div>
+
+                        {!isLoading ? (
+                            <button className="send-btn" onClick={() => handleSendMessage()} disabled={!inputValue.trim()}>
+                                <ArrowUpIcon />
+                            </button>
+                        ) : (
+                            <button className="send-btn" onClick={stopGeneration}>
+                                <StopIcon />
+                            </button>
+                        )}
+                    </div>
+                </div>
+            </div>
+        </>
+    );
+}

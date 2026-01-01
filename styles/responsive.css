@@ -1,0 +1,328 @@
+﻿/* === Responsive === */
+
+/* Tablet breakpoint */
+@media (max-width: 1024px) {
+    .artifact-grid {
+        grid-template-columns: 1fr;
+        height: auto;
+        max-height: none;
+        overflow-y: auto;
+        padding: 80px 16px 160px;
+        gap: 16px;
+    }
+
+    .artifact-card {
+        min-height: 300px;
+    }
+
+    .visual-sidebar {
+        width: 100%;
+        max-width: 320px;
+    }
+
+    .stage-container.mode-focus .artifact-card.focused {
+        top: 70px;
+        width: 96vw;
+        height: calc(100vh - 160px);
+    }
+
+    @supports (height: 100dvh) {
+        .stage-container.mode-focus .artifact-card.focused {
+            height: calc(100dvh - 160px);
+        }
+    }
+
+    .stage-container.mode-focus.with-sidebar .artifact-card.focused {
+        left: 50%;
+        width: 96vw;
+    }
+
+    .bottom-bar {
+        bottom: 16px;
+        max-width: calc(100% - 32px);
+    }
+
+    .stage-container.with-sidebar .bottom-bar {
+        left: 50%;
+    }
+
+    .mode-btn span {
+        display: none;
+    }
+
+    .header-controls.hide-on-mobile {
+        display: none;
+    }
+
+    /* Larger touch targets on tablet */
+    .action-btn {
+        width: 40px;
+        height: 40px;
+    }
+
+    .nav-arrow {
+        width: 52px;
+        height: 52px;
+    }
+
+    /* Better spacing for modals on tablet */
+    .modal-content {
+        max-width: 90vw;
+    }
+
+    .drawer-content {
+        max-width: 380px;
+    }
+}
+
+/* Mobile breakpoint */
+@media (max-width: 640px) {
+    .empty-content h1 {
+        font-size: 2.5rem;
+    }
+
+    .empty-content p {
+        font-size: 0.95rem;
+        padding: 0 16px;
+    }
+
+    .surprise-button {
+        padding: 12px 20px;
+        font-size: 13px;
+    }
+
+    .input-container {
+        padding: 6px 8px;
+        gap: 6px;
+    }
+
+    .visual-edit-btn {
+        width: 32px;
+        height: 32px;
+    }
+
+    .send-btn {
+        width: 34px;
+        height: 34px;
+    }
+
+    .attach-btn {
+        width: 32px;
+        height: 32px;
+    }
+
+    .ref-thumb {
+        width: 32px;
+        height: 32px;
+    }
+
+    .action-menu {
+        top: 12px;
+        right: 12px;
+        gap: 4px;
+        padding: 4px;
+    }
+
+    .action-btn {
+        width: 36px;
+        height: 36px;
+    }
+
+    .action-btn.small {
+        width: 30px;
+        height: 30px;
+    }
+
+    /* Full-width modals on mobile */
+    .modal-content {
+        max-width: 100%;
+        margin: 16px;
+        border-radius: 16px;
+    }
+
+    .modal-body {
+        padding: 16px;
+    }
+
+    .modal-actions {
+        flex-direction: column;
+    }
+
+    .modal-btn {
+        width: 100%;
+    }
+
+    /* Full-width drawers on mobile */
+    .drawer-content {
+        max-width: 100%;
+    }
+
+    .drawer-body {
+        padding: 16px;
+    }
+
+    /* Adjust header for mobile */
+    .header-controls {
+        top: 12px;
+        left: 12px;
+    }
+
+    .header-right {
+        top: 12px;
+        right: 12px;
+    }
+
+    .header-btn {
+        height: 34px;
+        padding: 0 10px;
+        font-size: 12px;
+    }
+
+    .header-btn span {
+        display: none;
+    }
+
+    /* Hide navigation arrows on mobile - use swipe */
+    .nav-arrow {
+        display: none;
+    }
+
+    /* Adjust style chips panel */
+    .style-chips-panel {
+        top: 60px;
+        right: 12px;
+        left: 12px;
+        width: auto;
+    }
+
+    /* Theme dropdown full width */
+    .theme-menu {
+        width: calc(100vw - 48px);
+        max-width: 300px;
+    }
+
+    /* Better touch scrolling */
+    .sidebar-body,
+    .drawer-body,
+    .theme-menu {
+        -webkit-overflow-scrolling: touch;
+        overscroll-behavior: contain;
+    }
+
+    /* Focused card adjustments */
+    .stage-container.mode-focus .artifact-card.focused {
+        top: 60px;
+        height: calc(100vh - 140px);
+        border-radius: 12px;
+    }
+
+    @supports (height: 100dvh) {
+        .stage-container.mode-focus .artifact-card.focused {
+            height: calc(100dvh - 140px);
+        }
+    }
+
+}
+
+/* Extra small devices */
+@media (max-width: 380px) {
+    .empty-content h1 {
+        font-size: 2rem;
+    }
+
+    .input-field {
+        font-size: 13px;
+    }
+
+    .theme-trigger {
+        padding: 0 10px;
+        font-size: 12px;
+    }
+
+    .theme-trigger-colors {
+        display: none;
+    }
+}
+
+/* Landscape mobile */
+@media (max-height: 500px) and (orientation: landscape) {
+    .empty-content h1 {
+        font-size: 2rem;
+    }
+
+    .empty-content p {
+        display: none;
+    }
+
+    .bottom-bar {
+        bottom: 8px;
+    }
+
+    .stage-container.mode-focus .artifact-card.focused {
+        top: 50px;
+        height: calc(100vh - 100px);
+    }
+
+    @supports (height: 100dvh) {
+        .stage-container.mode-focus .artifact-card.focused {
+            height: calc(100dvh - 100px);
+        }
+    }
+}
+
+/* Touch device optimizations */
+@media (hover: none) and (pointer: coarse) {
+    /* Remove hover effects that might cause issues on touch */
+    .artifact-card:hover {
+        transform: none;
+    }
+
+    .action-btn:hover {
+        background: transparent;
+    }
+
+    /* Add active states instead */
+    .artifact-card:active {
+        transform: scale(0.98);
+        opacity: 0.9;
+    }
+
+    .action-btn:active {
+        background: rgba(255, 255, 255, 0.1);
+    }
+
+    /* Larger touch targets */
+    .dropdown-item {
+        padding: 14px 12px;
+        min-height: 48px;
+    }
+
+    .theme-item {
+        padding: 14px 12px;
+        min-height: 48px;
+    }
+
+    .style-chip {
+        height: 40px;
+        padding: 0 18px;
+    }
+
+    /* Prevent text selection on interactive elements */
+    button, .chip, .style-chip, .action-btn {
+        -webkit-user-select: none;
+        user-select: none;
+        -webkit-tap-highlight-color: transparent;
+    }
+}
+
+/* Reduced motion preference */
+@media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+    }
+}
+
