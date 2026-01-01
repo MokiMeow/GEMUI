@@ -9,8 +9,9 @@ import { Artifact } from '../types';
 
 interface ArtifactCardProps {
     artifact: Artifact;
+    artifactIndex: number;
     isFocused: boolean;
-    onClick: () => void;
+    onFocusIndex: (index: number) => void;
     srcDocOverride?: string;
 }
 
@@ -19,13 +20,15 @@ const FOCUS_VIEWPORT = { width: 1440, height: 900 };
 
 const ArtifactCard = React.memo(({
     artifact,
+    artifactIndex,
     isFocused,
-    onClick,
+    onFocusIndex,
     srcDocOverride,
 }: ArtifactCardProps) => {
     const codeRef = useRef<HTMLPreElement>(null);
     const previewRef = useRef<HTMLDivElement>(null);
     const [previewScale, setPreviewScale] = useState(1);
+    const rafRef = useRef<number | null>(null);
 
     // Auto-scroll logic for streaming code
     useEffect(() => {
@@ -41,6 +44,9 @@ const ArtifactCard = React.memo(({
         const viewport = isFocused ? FOCUS_VIEWPORT : GRID_VIEWPORT;
 
         const update = () => {
+            if (rafRef.current) window.cancelAnimationFrame(rafRef.current);
+            rafRef.current = window.requestAnimationFrame(() => {
+                rafRef.current = null;
             const width = el.clientWidth || 1;
             const height = el.clientHeight || 1;
             const scale = Math.min(
@@ -48,13 +54,18 @@ const ArtifactCard = React.memo(({
                 height / viewport.height
             );
             setPreviewScale(Math.max(0.1, Math.min(1, scale)));
+            });
         };
 
         update();
 
         const ro = new ResizeObserver(() => update());
         ro.observe(el);
-        return () => ro.disconnect();
+        return () => {
+            ro.disconnect();
+            if (rafRef.current) window.cancelAnimationFrame(rafRef.current);
+            rafRef.current = null;
+        };
     }, [isFocused]);
 
     const isStreaming = artifact.status === 'streaming';
@@ -63,7 +74,7 @@ const ArtifactCard = React.memo(({
     return (
         <div
             className={`artifact-card ${isFocused ? 'focused' : ''} ${isStreaming ? 'generating' : ''}`}
-            onClick={onClick}
+            onClick={() => onFocusIndex(artifactIndex)}
         >
             {/* Header - hidden when focused */}
             <div className="artifact-header">

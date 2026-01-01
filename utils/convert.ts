@@ -3,6 +3,13 @@
  */
 
 import { wrapHtmlDocument } from './download';
+import { compressToBase64 } from 'lz-string';
+
+const getCodeSandboxParameters = (payload: any): string => {
+    const raw = compressToBase64(JSON.stringify(payload));
+    // CodeSandbox expects a URL-safe base64 variant.
+    return raw.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+};
 
 /**
  * Convert HTML to React component
@@ -69,9 +76,26 @@ export const openInCodeSandbox = (html: string): void => {
         },
     };
 
-    const params = new URLSearchParams({
-        parameters: btoa(JSON.stringify({ files })),
-    });
+    const parameters = getCodeSandboxParameters({ files, template: 'static' });
 
-    window.open(`https://codesandbox.io/api/v1/sandboxes/define?${params}`, '_blank');
+    const form = document.createElement('form');
+    form.method = 'POST';
+    form.action = 'https://codesandbox.io/api/v1/sandboxes/define';
+    form.target = '_blank';
+
+    const input = document.createElement('input');
+    input.type = 'hidden';
+    input.name = 'parameters';
+    input.value = parameters;
+    form.appendChild(input);
+
+    const query = document.createElement('input');
+    query.type = 'hidden';
+    query.name = 'query';
+    query.value = 'file=/index.html';
+    form.appendChild(query);
+
+    document.body.appendChild(form);
+    form.submit();
+    form.remove();
 };

@@ -6,6 +6,7 @@
 
 import { GoogleGenAI } from '@google/genai';
 import React, { useState, useCallback, useEffect, useRef } from 'react';
+import type { GeneratedImage, ImageGenAspectRatio, ImageGenModel, ImageGenResolution } from './components/ImageGeneratorPanel';
 
 // Types
 import { Artifact, Session, ComponentVariation } from './types';
@@ -41,6 +42,7 @@ import {
     EmptyState,
     CreditsFooter,
     VisualSidebar,
+    ImageGeneratorPanel,
     ApiKeyModal,
     ErrorModal,
     ThinkingIcon,
@@ -116,7 +118,7 @@ export default function App() {
     // Drawer state
     const [drawerState, setDrawerState] = useState<{
         isOpen: boolean;
-        mode: 'code' | 'variations' | 'history' | 'export' | 'inspect' | null;
+        mode: 'code' | 'variations' | 'history' | 'export' | 'inspect' | 'images' | null;
         title: string;
         data: any;
     }>({ isOpen: false, mode: null, title: '', data: null });
@@ -158,11 +160,21 @@ export default function App() {
     const [favoritesOnly, setFavoritesOnly] = useState<boolean>(false);
     const [pendingFigmaExport, setPendingFigmaExport] = useState<boolean>(false);
 
+    // Image generation (Gemini Image models)
+    const [imageGenPrompt, setImageGenPrompt] = useState<string>('');
+    const [imageGenModel, setImageGenModel] = useState<ImageGenModel>('gemini-2.5-flash-image');
+    const [imageGenAspectRatio, setImageGenAspectRatio] = useState<ImageGenAspectRatio>('16:9');
+    const [imageGenResolution, setImageGenResolution] = useState<ImageGenResolution>('2K');
+    const [generatedImages, setGeneratedImages] = useState<GeneratedImage[]>([]);
+    const [isImageLoading, setIsImageLoading] = useState<boolean>(false);
+    const [imageGenError, setImageGenError] = useState<string | null>(null);
+
     // Refs
     const activeGenerationIdRef = useRef<string | null>(null);
     const historyRef = useRef(new Map<string, { past: string[]; future: string[] }>());
     const inputRef = useRef<HTMLInputElement>(null);
     const gridScrollRef = useRef<HTMLDivElement>(null);
+    const focusArtifactByIndex = useCallback((index: number) => setFocusedArtifactIndex(index), []);
 
     // Computed values
     const hasStarted = (sessions.length > 0 && !isNewDesignMode) || isLoading;
@@ -863,6 +875,108 @@ Return ONLY a raw JSON array: [{ "name": "Persona Name", "html": "..." }]
         setDrawerState({ isOpen: true, mode: 'history', title: 'History', data: null });
     };
 
+    const handleShowImages = () => {
+        setDrawerState({ isOpen: true, mode: 'images', title: 'Images', data: null });
+    };
+
+    const extractInlineImages = (resp: any): Array<{ mimeType: string; data: string }> => {
+        const parts =
+            resp?.parts ||
+            resp?.response?.parts ||
+            resp?.candidates?.[0]?.content?.parts ||
+            resp?.response?.candidates?.[0]?.content?.parts ||
+            [];
+
+        const out: Array<{ mimeType: string; data: string }> = [];
+        for (const p of parts) {
+            const inline = p?.inlineData || p?.inline_data;
+            const mimeType = inline?.mimeType || inline?.mime_type;
+            const data = inline?.data;
+            if (typeof mimeType === 'string' && typeof data === 'string' && data.length > 0) {
+                out.push({ mimeType, data });
+            }
+        }
+        return out;
+    };
+
+    const handleGenerateImage = async () => {
+        const prompt = imageGenPrompt.trim();
+        if (!prompt || isImageLoading) return;
+
+        if (!apiKey) {
+            openApiKeyModal();
+            return;
+        }
+
+        setImageGenError(null);
+        setIsImageLoading(true);
+        try {
+            const ai = new GoogleGenAI({ apiKey });
+
+            const config: any = {
+                responseModalities: ['TEXT', 'IMAGE'],
+                imageConfig: {
+                    aspectRatio: imageGenAspectRatio,
+                    ...(imageGenModel === 'gemini-3-pro-image-preview' ? { imageSize: imageGenResolution } : {}),
+                },
+            };
+
+            const resp = await ai.models.generateContent({
+                model: imageGenModel,
+                contents: [{ role: 'user', parts: [{ text: prompt }] }],
+                config,
+            });
+
+            const images = extractInlineImages(resp);
+            if (images.length === 0) {
+                setImageGenError('No image returned. Try a different prompt/model, and verify your API key has access to image generation.');
+                return;
+            }
+
+            const createdAt = Date.now();
+            setGeneratedImages((prev) => ([
+                ...prev,
+                ...images.map((img) => {
+                    const id = generateId();
+                    return {
+                        id,
+                        dataUrl: `data:${img.mimeType};base64,${img.data}`,
+                        mimeType: img.mimeType,
+                        base64: img.data,
+                        prompt,
+                        model: imageGenModel,
+                        createdAt,
+                    };
+                }),
+            ]));
+            showToast('Image generated');
+        } catch (e: any) {
+            console.error('Image generation failed', e);
+            const msg = String(e?.message || e || 'Unknown error');
+            setImageGenError(msg);
+        } finally {
+            setIsImageLoading(false);
+        }
+    };
+
+    const useGeneratedImageAsReference = (img: Pick<GeneratedImage, 'dataUrl' | 'mimeType' | 'base64'>) => {
+        setReferenceImages((prev) => {
+            const next = [...prev, { id: generateId(), dataUrl: img.dataUrl, mimeType: img.mimeType, base64: img.base64, name: 'generated' }];
+            return next.slice(-5);
+        });
+        showToast('Added as reference');
+    };
+
+    const downloadGeneratedImage = (img: Pick<GeneratedImage, 'mimeType' | 'base64'>) => {
+        const ext = img.mimeType === 'image/jpeg' ? 'jpg' : img.mimeType === 'image/webp' ? 'webp' : 'png';
+        const a = document.createElement('a');
+        a.href = `data:${img.mimeType};base64,${img.base64}`;
+        a.download = `generated.${ext}`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+    };
+
     // Favorite toggle
     const toggleFavorite = () => {
         if (!currentSession || !focusedArtifact) return;
@@ -905,6 +1019,7 @@ Return ONLY a raw JSON array: [{ "name": "Persona Name", "html": "..." }]
                 showApiKeyButton={focusedArtifactIndex === null}
                 onNewDesign={handleNewDesign}
                 onShowHistory={handleShowHistory}
+                onShowImages={handleShowImages}
                 onOpenApiKeyModal={() => openApiKeyModal()}
             />
 
@@ -1022,6 +1137,27 @@ Return ONLY a raw JSON array: [{ "name": "Persona Name", "html": "..." }]
                     </div>
                 )}
 
+                {drawerState.mode === 'images' && (
+                    <ImageGeneratorPanel
+                        prompt={imageGenPrompt}
+                        model={imageGenModel}
+                        aspectRatio={imageGenAspectRatio}
+                        resolution={imageGenResolution}
+                        isLoading={isImageLoading}
+                        error={imageGenError}
+                        images={generatedImages}
+                        onPromptChange={setImageGenPrompt}
+                        onModelChange={setImageGenModel}
+                        onAspectRatioChange={setImageGenAspectRatio}
+                        onResolutionChange={setImageGenResolution}
+                        onGenerate={handleGenerateImage}
+                        onUseAsReference={useGeneratedImageAsReference}
+                        onDownload={downloadGeneratedImage}
+                        onClear={() => setGeneratedImages([])}
+                        onDismissError={() => setImageGenError(null)}
+                    />
+                )}
+
                 {drawerState.mode === 'inspect' && (
                     <div>
                         {(() => {
@@ -1108,8 +1244,9 @@ Return ONLY a raw JSON array: [{ "name": "Persona Name", "html": "..." }]
                                             <ArtifactCard
                                                 key={artifact.id}
                                                 artifact={artifact}
+                                                artifactIndex={aIndex}
                                                 isFocused={isFocused}
-                                                onClick={() => setFocusedArtifactIndex(aIndex)}
+                                                onFocusIndex={focusArtifactByIndex}
                                                 srcDocOverride={
                                                     (visualEditsEnabled || pendingFigmaExport) && isFocused
                                                         ? injectVisualEditor(artifact.html, artifact.id)

@@ -16,6 +16,7 @@ export { Toast } from './Toast';
 export { EmptyState } from './EmptyState';
 export { CreditsFooter } from './CreditsFooter';
 export { VisualSidebar } from './VisualSidebar';
+export { default as ImageGeneratorPanel } from './ImageGeneratorPanel';
 
 // Modals
 export { ApiKeyModal, ErrorModal } from './modals';
