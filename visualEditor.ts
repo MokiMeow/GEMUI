@@ -58,12 +58,19 @@ export const injectVisualEditor = (rawHtml: string, artifactId: string) => {
         pointer-events: none;
         border-radius: inherit;
       }
-      [\${XRAY_ATTR}="1"] *:not([data-flashui-ignore="1"] *) {
-        outline: 1px dashed rgba(255,255,255,0.15);
+      html[\${XRAY_ATTR}="1"] * {
+        outline: 1px dashed rgba(34,197,94,0.6) !important;
         outline-offset: -1px;
       }
-      [\${XRAY_ATTR}="1"] [\${HOVER_ATTR}="1"] {
-        background: rgba(0,170,255,0.08) !important;
+      html[\${XRAY_ATTR}="1"] script,
+      html[\${XRAY_ATTR}="1"] style,
+      html[\${XRAY_ATTR}="1"] [data-flashui-ignore="1"],
+      html[\${XRAY_ATTR}="1"] [data-flashui-ignore="1"] * {
+        outline: none !important;
+      }
+      html[\${XRAY_ATTR}="1"] [\${HOVER_ATTR}="1"] {
+        background: rgba(34,197,94,0.15) !important;
+        outline: 2px solid rgba(34,197,94,1) !important;
       }
     \`;
     document.head.appendChild(el);
@@ -160,6 +167,7 @@ export const injectVisualEditor = (rawHtml: string, artifactId: string) => {
       if (el instanceof HTMLElement) setSelected(el);
     }
     if (d.type === 'flashui:set-xray' && d.artifactId === artifactId) {
+      console.log('X-ray toggle received:', d.enabled);
       if (d.enabled) document.documentElement.setAttribute(XRAY_ATTR, '1');
       else document.documentElement.removeAttribute(XRAY_ATTR);
     }

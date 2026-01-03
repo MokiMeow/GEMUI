@@ -252,8 +252,12 @@ export default function App() {
     const postToFocusedIframe = useCallback((message: any) => {
         try {
             const iframe = document.querySelector<HTMLIFrameElement>('.artifact-card.focused iframe.artifact-iframe');
-            if (!iframe?.contentWindow) return false;
+            if (!iframe?.contentWindow) {
+                console.warn('No focused iframe found');
+                return false;
+            }
             iframe.contentWindow.postMessage(message, '*');
+            console.log('Posted to iframe:', message.type, message);
             return true;
         } catch (e) {
             console.warn('PostMessage failed:', e);
@@ -312,8 +316,17 @@ export default function App() {
     useEffect(() => {
         if (!visualEditsEnabled || !focusedArtifact) return;
         setVisualLayers(buildLayers(focusedArtifact.html));
-        postToFocusedIframe({ type: 'flashui:set-xray', artifactId: focusedArtifact.id, enabled: visualXrayEnabled });
-    }, [visualEditsEnabled, focusedArtifact?.id, focusedArtifact?.html, visualXrayEnabled, postToFocusedIframe]);
+    }, [visualEditsEnabled, focusedArtifact?.id, focusedArtifact?.html]);
+
+    // Send X-ray toggle to iframe
+    useEffect(() => {
+        if (!visualEditsEnabled || !focusedArtifact) return;
+        // Small delay to ensure iframe is ready
+        const timer = setTimeout(() => {
+            postToFocusedIframe({ type: 'flashui:set-xray', artifactId: focusedArtifact.id, enabled: visualXrayEnabled });
+        }, 50);
+        return () => clearTimeout(timer);
+    }, [visualEditsEnabled, focusedArtifact?.id, visualXrayEnabled, postToFocusedIframe]);
 
     // Clear visual state when exiting visual mode
     useEffect(() => {
@@ -362,22 +375,56 @@ export default function App() {
         closeExportDropdown: () => setExportDropdownOpen(false),
     });
 
+    // Compress image for faster API calls
+    const compressImage = (file: File, maxSize = 1024, quality = 0.8): Promise<{ dataUrl: string; base64: string; mimeType: string }> => {
+        return new Promise((resolve, reject) => {
+            const img = new Image();
+            img.onload = () => {
+                const canvas = document.createElement('canvas');
+                let { width, height } = img;
+
+                // Resize if larger than maxSize
+                if (width > maxSize || height > maxSize) {
+                    if (width > height) {
+                        height = Math.round((height * maxSize) / width);
+                        width = maxSize;
+                    } else {
+                        width = Math.round((width * maxSize) / height);
+                        height = maxSize;
+                    }
+                }
+
+                canvas.width = width;
+                canvas.height = height;
+                const ctx = canvas.getContext('2d');
+                if (!ctx) { reject(new Error('Canvas failed')); return; }
+                ctx.drawImage(img, 0, 0, width, height);
+
+                const dataUrl = canvas.toDataURL('image/jpeg', quality);
+                const base64 = dataUrl.split(',')[1] || '';
+                resolve({ dataUrl, base64, mimeType: 'image/jpeg' });
+            };
+            img.onerror = () => reject(new Error('Image load failed'));
+            img.src = URL.createObjectURL(file);
+        });
+    };
+
     // Reference image handlers
     const onReferenceFile = async (file: File | null) => {
         if (!file) return;
         if (!file.type.startsWith('image/')) { showToast('Please select an image'); return; }
         const maxBytes = 20_000_000;
         if (file.size > maxBytes) { showToast('Image too large (max 20MB)'); return; }
-        const dataUrl = await new Promise<string>((resolve, reject) => {
-            const r = new FileReader();
-            r.onload = () => resolve(String(r.result || ''));
-            r.onerror = () => reject(new Error('read failed'));
-            r.readAsDataURL(file);
-        });
-        const base64 = dataUrl.split(',')[1] || '';
-        const item = { id: generateId(), dataUrl, mimeType: file.type, base64, name: file.name || 'reference' };
-        setReferenceImages((prev) => [...prev, item].slice(0, 5));
-        showToast('Reference added');
+
+        try {
+            // Compress image to max 1024px, JPEG quality 0.8 for fast API calls
+            const { dataUrl, base64, mimeType } = await compressImage(file, 1024, 0.85);
+            const item = { id: generateId(), dataUrl, mimeType, base64, name: file.name || 'reference' };
+            setReferenceImages((prev) => [...prev, item].slice(0, 5));
+            showToast('Reference added');
+        } catch (e) {
+            showToast('Failed to process image');
+        }
     };
 
     const removeReference = (id: string) => {
