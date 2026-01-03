@@ -9,7 +9,7 @@ import React, { useState, useCallback, useEffect, useRef } from 'react';
 import type { GeneratedImage, ImageGenAspectRatio, ImageGenModel, ImageGenResolution } from './components/ImageGeneratorPanel';
 
 // Types
-import { Artifact, Session, ComponentVariation } from './types';
+import { Artifact, Session, ComponentVariation, VariationSuggestion } from './types';
 import { VisualSelection } from './visualEditor';
 
 // Constants
@@ -28,7 +28,7 @@ import { useToast, useApiKey, useSessionStorage, useErrorModal, useFocusNavigati
 import { generateId } from './utils';
 import { downloadHtml, downloadTextFile, copyToClipboard, downloadBatchAsZip } from './utils/download';
 import { convertToReact, convertToVue, convertToTailwind, convertToShadcn, convertToMUI, convertToChakra, openInCodeSandbox, openInStackBlitz } from './utils/convert';
-import { generateShareUrl, parseSharedDesignFromUrl, clearShareFromUrl } from './utils/share';
+import { generateShortShareUrl, parseSharedDesignFromUrl, clearShareFromUrl } from './utils/share';
 import { formatTokensAsCss, formatTokensAsJson, downloadTokensAsCss, downloadTokensAsJson } from './utils/designSystem';
 import { analyzeArtifactHtml } from './artifactTools';
 
@@ -167,9 +167,14 @@ export default function App() {
 
     // Other state
     const [componentVariations, setComponentVariations] = useState<ComponentVariation[]>([]);
+    const [variationSuggestions, setVariationSuggestions] = useState<VariationSuggestion[]>([]);
+    const [buildingVariation, setBuildingVariation] = useState<string | null>(null);
     const [historyQuery, setHistoryQuery] = useState<string>('');
     const [favoritesOnly, setFavoritesOnly] = useState<boolean>(false);
     const [pendingFigmaExport, setPendingFigmaExport] = useState<boolean>(false);
+    const [sharePreview, setSharePreview] = useState<{ html: string; prompt: string; styleName: string } | null>(null);
+    const [shareUrl, setShareUrl] = useState<string | null>(null);
+    const [isCreatingShareLink, setIsCreatingShareLink] = useState(false);
 
     // Image generation (Gemini Image models)
     const [imageGenPrompt, setImageGenPrompt] = useState<string>('');
@@ -907,10 +912,9 @@ ${artifact.html}`;
         }
     };
 
-    // Variations
+    // Variations - Step 1: Generate suggestions
     const handleGenerateVariations = useCallback(async () => {
         if (!currentSession || focusedArtifactIndex === null) return;
-        const currentArtifact = currentSession.artifacts[focusedArtifactIndex];
 
         if (!apiKey) {
             openApiKeyModal();
@@ -919,31 +923,24 @@ ${artifact.html}`;
 
         setIsLoading(true);
         setComponentVariations([]);
-        setDrawerState({ isOpen: true, mode: 'variations', title: 'Variations', data: currentArtifact.id });
+        setVariationSuggestions([]);
+        setBuildingVariation(null);
+        setDrawerState({ isOpen: true, mode: 'variations', title: 'Variations', data: null });
 
         try {
             const ai = new GoogleGenAI({ apiKey });
 
             const prompt = `
-You are a master UI/UX designer. Generate 3 RADICAL CONCEPTUAL VARIATIONS of: "${currentSession.prompt}".
+You are a master UI/UX designer. Suggest 4 RADICAL CONCEPTUAL VARIATIONS for: "${currentSession.prompt}".
 
-**STRICT IP SAFEGUARD:**
-No names of artists.
-Instead, describe the *Physicality* and *Material Logic* of the UI.
-
-**CREATIVE GUIDANCE (Use these as EXAMPLES of how to describe style, but INVENT YOUR OWN):**
-1. Example: "Asymmetrical Primary Grid" (Heavy black strokes, rectilinear structure, flat primary pigments, high-contrast white space).
-2. Example: "Suspended Kinetic Mobile" (Delicate wire-thin connections, floating organic primary shapes, slow-motion balance, white-void background).
-3. Example: "Grainy Risograph Press" (Overprinted translucent inks, dithered grain textures, monochromatic color depth, raw paper substrate).
-4. Example: "Volumetric Spectral Fluid" (Generative morphing gradients, soft-focus diffusion, bioluminescent light sources, spectral chromatic aberration).
+**STRICT IP SAFEGUARD:** No names of artists. Use physical and material metaphors.
 
 **YOUR TASK:**
-For EACH variation:
-- Invent a unique design persona name based on a NEW physical metaphor.
-- Rewrite the prompt to fully adopt that metaphor's visual language.
-- Generate high-fidelity HTML/CSS.
+Generate 4 unique design direction ideas. For each:
+- Create a short evocative name (2-4 words)
+- Write a brief description (15-25 words) of the visual style, materials, and mood
 
-Return ONLY a raw JSON array: [{ "name": "Persona Name", "html": "..." }]
+Return ONLY a raw JSON array: [{ "name": "Style Name", "description": "Brief visual description..." }]
         `.trim();
 
             const response = await ai.models.generateContent({
@@ -954,17 +951,69 @@ Return ONLY a raw JSON array: [{ "name": "Persona Name", "html": "..." }]
 
             const text = response.text || '[]';
             const jsonMatch = text.match(/\[[\s\S]*\]/);
-            if (!jsonMatch) throw new Error('Failed to parse variations JSON.');
-            const parsed = JSON.parse(jsonMatch[0]) as Array<{ name?: string; html?: string }>;
+            if (!jsonMatch) throw new Error('Failed to parse suggestions.');
+            const parsed = JSON.parse(jsonMatch[0]) as Array<{ name?: string; description?: string }>;
             const cleaned = (Array.isArray(parsed) ? parsed : [])
-                .filter((v) => typeof v?.name === 'string' && typeof v?.html === 'string')
-                .slice(0, 3)
-                .map((v) => ({ name: v.name as string, html: v.html as string }));
-            setComponentVariations(cleaned);
+                .filter((v) => typeof v?.name === 'string' && typeof v?.description === 'string')
+                .slice(0, 4)
+                .map((v) => ({ name: v.name as string, description: v.description as string }));
+            setVariationSuggestions(cleaned);
         } catch (e: any) {
             handleApiError(e);
         } finally {
             setIsLoading(false);
+        }
+    }, [currentSession, focusedArtifactIndex, apiKey, openApiKeyModal, handleApiError]);
+
+    // Variations - Step 2: Build selected variation
+    const buildVariation = useCallback(async (suggestion: VariationSuggestion) => {
+        if (!currentSession || focusedArtifactIndex === null) return;
+
+        if (!apiKey) {
+            openApiKeyModal();
+            return;
+        }
+
+        setBuildingVariation(suggestion.name);
+        setIsLoading(true);
+
+        try {
+            const ai = new GoogleGenAI({ apiKey });
+
+            const prompt = `
+You are Flash UI. Create a stunning, high-fidelity UI component for: "${currentSession.prompt}".
+
+**DESIGN DIRECTION: ${suggestion.name}**
+${suggestion.description}
+
+**VISUAL EXECUTION RULES:**
+1. Fully embrace the specified design direction in every CSS choice
+2. Use high-quality web fonts and bold typography
+3. Include subtle, high-performance CSS animations
+4. Be bold with negative space and hierarchy
+5. No artist names or trademarks
+
+Return ONLY RAW HTML. No markdown fences.
+        `.trim();
+
+            const response = await ai.models.generateContent({
+                model: 'gemini-3-flash-preview',
+                contents: [{ parts: [{ text: prompt }], role: 'user' }],
+            });
+
+            let html = (response.text || '').trim();
+            if (html.startsWith('```html')) html = html.substring(7).trimStart();
+            if (html.startsWith('```')) html = html.substring(3).trimStart();
+            if (html.endsWith('```')) html = html.substring(0, html.length - 3).trimEnd();
+
+            if (html) {
+                setComponentVariations([{ name: suggestion.name, html }]);
+            }
+        } catch (e: any) {
+            handleApiError(e);
+        } finally {
+            setIsLoading(false);
+            setBuildingVariation(null);
         }
     }, [currentSession, focusedArtifactIndex, apiKey, openApiKeyModal, handleApiError]);
 
@@ -1131,7 +1180,7 @@ Return ONLY a raw JSON array: [{ "name": "Persona Name", "html": "..." }]
         setTimeout(() => inputRef.current?.focus(), 100);
     };
 
-    const isLoadingDrawer = isLoading && drawerState.mode === 'variations' && componentVariations.length === 0;
+    const isLoadingDrawer = isLoading && drawerState.mode === 'variations' && variationSuggestions.length === 0 && componentVariations.length === 0;
 
     return (
         <>
@@ -1189,6 +1238,37 @@ Return ONLY a raw JSON array: [{ "name": "Persona Name", "html": "..." }]
                 </div>
             )}
 
+            {sharePreview && (
+                <div className="modal-overlay">
+                    <div className="share-preview-modal">
+                        <div className="share-preview-card">
+                            <div className="share-preview-iframe">
+                                <iframe srcDoc={sharePreview.html} title="Share preview" sandbox="allow-scripts" />
+                            </div>
+                            <div className="share-preview-info">
+                                <div className="share-preview-style">{sharePreview.styleName}</div>
+                                <div className="share-preview-prompt">{sharePreview.prompt}</div>
+                            </div>
+                        </div>
+                        <button
+                            className="share-copy-btn"
+                            disabled={isCreatingShareLink}
+                            onClick={async () => {
+                                setIsCreatingShareLink(true);
+                                const url = await generateShortShareUrl(sharePreview.html, sharePreview.styleName, sharePreview.prompt);
+                                await copyToClipboard(url);
+                                setIsCreatingShareLink(false);
+                                showToast('Link copied!');
+                                setSharePreview(null);
+                                setShareUrl(null);
+                            }}
+                        >
+                            {isCreatingShareLink ? 'Creating link...' : 'Copy Share Link'}
+                        </button>
+                    </div>
+                </div>
+            )}
+
             <SideDrawer
                 isOpen={drawerState.isOpen}
                 onClose={() => setDrawerState(s => ({ ...s, isOpen: false }))}
@@ -1205,15 +1285,58 @@ Return ONLY a raw JSON array: [{ "name": "Persona Name", "html": "..." }]
                 )}
 
                 {drawerState.mode === 'variations' && (
-                    <div className="variations-grid">
-                        {componentVariations.map((v, i) => (
-                            <div key={i} className="variation-card" onClick={() => applyVariation(v.html)}>
-                                <div className="variation-preview">
-                                    <iframe srcDoc={v.html} title={v.name} sandbox="allow-scripts" referrerPolicy="no-referrer" />
+                    <div className="variations-container">
+                        {/* Show suggestions if no variation built yet */}
+                        {variationSuggestions.length > 0 && componentVariations.length === 0 && (
+                            <div className="variation-suggestions">
+                                <div className="suggestions-header">
+                                    <div className="suggestions-hint">Choose a direction to build:</div>
+                                    <button
+                                        className="regenerate-btn"
+                                        onClick={handleGenerateVariations}
+                                        disabled={isLoading}
+                                    >
+                                        ↻ New ideas
+                                    </button>
                                 </div>
-                                <div className="variation-label">{v.name}</div>
+                                {variationSuggestions.map((s, i) => (
+                                    <button
+                                        key={i}
+                                        className={`suggestion-card ${buildingVariation === s.name ? 'building' : ''}`}
+                                        onClick={() => buildVariation(s)}
+                                        disabled={isLoading}
+                                    >
+                                        <div className="suggestion-name">{s.name}</div>
+                                        <div className="suggestion-desc">{s.description}</div>
+                                        {buildingVariation === s.name && (
+                                            <div className="suggestion-loading"><ThinkingIcon /> Building...</div>
+                                        )}
+                                    </button>
+                                ))}
                             </div>
-                        ))}
+                        )}
+
+                        {/* Show built variation */}
+                        {componentVariations.length > 0 && (
+                            <>
+                                <div className="variations-grid">
+                                    {componentVariations.map((v, i) => (
+                                        <div key={i} className="variation-card" onClick={() => applyVariation(v.html)}>
+                                            <div className="variation-preview">
+                                                <iframe srcDoc={v.html} title={v.name} sandbox="allow-scripts" referrerPolicy="no-referrer" />
+                                            </div>
+                                            <div className="variation-label">{v.name}</div>
+                                        </div>
+                                    ))}
+                                </div>
+                                <button
+                                    className="back-to-suggestions"
+                                    onClick={() => setComponentVariations([])}
+                                >
+                                    ← Back to suggestions
+                                </button>
+                            </>
+                        )}
                     </div>
                 )}
 
@@ -1473,13 +1596,17 @@ Return ONLY a raw JSON array: [{ "name": "Persona Name", "html": "..." }]
                             }
                             setExportDropdownOpen(false);
                         }}
-                        onShareLink={async () => {
+                        onShareLink={() => {
                             if (focusedArtifact && currentSession) {
-                                const url = generateShareUrl(focusedArtifact.html, focusedArtifact.styleName, currentSession.prompt);
-                                await copyToClipboard(url);
-                                showToast('Share link copied!');
+                                setExportDropdownOpen(false);
+                                setSharePreview({
+                                    html: focusedArtifact.html,
+                                    prompt: currentSession.prompt,
+                                    styleName: focusedArtifact.styleName
+                                });
+                            } else {
+                                setExportDropdownOpen(false);
                             }
-                            setExportDropdownOpen(false);
                         }}
                         onDownloadTokensCss={() => {
                             if (focusedArtifact) {

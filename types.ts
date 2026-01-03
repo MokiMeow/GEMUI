@@ -20,4 +20,5 @@ export interface Session {
 }
 
 export interface ComponentVariation { name: string; html: string; }
+export interface VariationSuggestion { name: string; description: string; }
 export interface LayoutOption { name: string; css: string; previewHtml: string; }
