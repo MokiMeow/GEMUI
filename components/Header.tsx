@@ -4,6 +4,7 @@
 
 import React from 'react';
 import { HistoryIcon, ImageIcon } from './Icons';
+import { Tooltip } from './Tooltip';
 
 const PlusIcon = () => (
     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -40,22 +41,27 @@ export const Header: React.FC<HeaderProps> = ({
     return (
         <div className="header-controls" data-started={hasStarted ? 'true' : 'false'}>
             <div className="header-left">
-                <button className="header-btn" onClick={onNewDesign} title="New design" aria-label="New design">
-                    <PlusIcon />
-                </button>
-                <button className="header-btn" onClick={onShowHistory} title="History" aria-label="History">
-                    <HistoryIcon />
-                </button>
-                <button className="header-btn" onClick={onShowImages} title="Generate images" aria-label="Generate images">
-                    <ImageIcon />
-                </button>
+                <Tooltip text="New design" position="bottom">
+                    <button className="header-btn" onClick={onNewDesign} aria-label="New design">
+                        <PlusIcon />
+                    </button>
+                </Tooltip>
+                <Tooltip text="History" position="bottom">
+                    <button className="header-btn" onClick={onShowHistory} aria-label="History">
+                        <HistoryIcon />
+                    </button>
+                </Tooltip>
+                <Tooltip text="Generate images" position="bottom">
+                    <button className="header-btn" onClick={onShowImages} aria-label="Generate images">
+                        <ImageIcon />
+                    </button>
+                </Tooltip>
             </div>
             {showApiKeyButton && (
                 <div className="header-right">
                     <button
                         className={`header-btn ${hasApiKey ? 'has-key' : 'needs-key'}`}
                         onClick={onOpenApiKeyModal}
-                        title={hasApiKey ? 'API Key configured' : 'Add API Key'}
                         aria-label={hasApiKey ? 'API Key configured' : 'Add API Key'}
                     >
                         <KeyIcon />

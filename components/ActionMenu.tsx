@@ -130,30 +130,30 @@ export const ActionMenu: React.FC<ActionMenuProps> = ({
     const [tokensSubmenuOpen, setTokensSubmenuOpen] = React.useState(false);
     return (
         <div className="action-menu">
-            <button className="action-btn" onClick={onGridView} title="Grid View">
+            <button className="action-btn" onClick={onGridView} aria-label="Grid View">
                 <GridIcon />
             </button>
             <button
                 className={`action-btn ${isVisualMode ? 'active' : ''}`}
                 onClick={onToggleVisualMode}
-                title="Visual Edit"
+                aria-label="Visual Edit"
             >
                 <EditIcon />
             </button>
             <button
                 className={`action-btn ${showStyleChips ? 'active' : ''}`}
                 onClick={onToggleStyleChips}
-                title="Style modifiers"
+                aria-label="Style modifiers"
             >
                 <SparklesIcon />
             </button>
-            <button className="action-btn" onClick={onToggleFavorite} title="Favorite">
+            <button className="action-btn" onClick={onToggleFavorite} aria-label="Favorite">
                 <StarIcon filled={isFavorite} />
             </button>
 
             {/* Export Dropdown */}
             <div className="export-dropdown">
-                <button className="action-btn" onClick={onToggleExportDropdown} title="Export">
+                <button className="action-btn" onClick={onToggleExportDropdown} aria-label="Export">
                     <DownloadIcon />
                 </button>
                 <div className={`dropdown-menu export-menu ${exportDropdownOpen ? 'open' : ''}`}>
@@ -241,7 +241,7 @@ export const ActionMenu: React.FC<ActionMenuProps> = ({
 
             {/* More Dropdown */}
             <div className="action-dropdown">
-                <button className="action-btn" onClick={onToggleMoreDropdown} title="More">
+                <button className="action-btn" onClick={onToggleMoreDropdown} aria-label="More">
                     <MoreIcon />
                 </button>
                 <div className={`dropdown-menu ${moreDropdownOpen ? 'open' : ''}`}>

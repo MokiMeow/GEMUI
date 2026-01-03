@@ -167,7 +167,6 @@ export const injectVisualEditor = (rawHtml: string, artifactId: string) => {
       if (el instanceof HTMLElement) setSelected(el);
     }
     if (d.type === 'flashui:set-xray' && d.artifactId === artifactId) {
-      console.log('X-ray toggle received:', d.enabled);
       if (d.enabled) document.documentElement.setAttribute(XRAY_ATTR, '1');
       else document.documentElement.removeAttribute(XRAY_ATTR);
     }
@@ -222,6 +221,9 @@ export const injectVisualEditor = (rawHtml: string, artifactId: string) => {
     e.stopPropagation();
     setSelected(t);
   }, true);
+
+  // Signal that the visual editor is ready
+  window.parent?.postMessage({ type: 'flashui:ready', artifactId }, '*');
 })();
 </script>
 `.trim();

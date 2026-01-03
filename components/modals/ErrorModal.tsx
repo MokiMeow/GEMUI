@@ -2,21 +2,44 @@
  * Error Modal Component
  */
 
-import React from 'react';
+import React, { useState, useEffect } from 'react';
 import { ErrorModalState } from '../../hooks/useErrorModal';
 
 interface ErrorModalProps {
     state: ErrorModalState;
     onClose: () => void;
     onChangeApiKey: () => void;
+    onRetry?: () => void;
 }
 
 export const ErrorModal: React.FC<ErrorModalProps> = ({
     state,
     onClose,
     onChangeApiKey,
+    onRetry,
 }) => {
+    const [countdown, setCountdown] = useState<number | null>(null);
+
+    useEffect(() => {
+        if (state.retryIn && state.show) {
+            setCountdown(state.retryIn);
+            const interval = setInterval(() => {
+                setCountdown(prev => {
+                    if (prev === null || prev <= 1) {
+                        clearInterval(interval);
+                        return null;
+                    }
+                    return prev - 1;
+                });
+            }, 1000);
+            return () => clearInterval(interval);
+        }
+        return undefined;
+    }, [state.retryIn, state.show]);
+
     if (!state.show) return null;
+
+    const canRetry = !state.retryIn || countdown === null;
 
     return (
         <div className="modal-overlay" onClick={onClose}>
@@ -28,9 +51,9 @@ export const ErrorModal: React.FC<ErrorModalProps> = ({
                 </div>
                 <div className="modal-body">
                     <p className="error-message">{state.message}</p>
-                    {state.retryIn && (
+                    {countdown !== null && (
                         <div className="retry-timer">
-                            <span>⏱️</span> You can try again in ~{state.retryIn} seconds
+                            <span>⏱️</span> You can retry in {countdown} seconds
                         </div>
                     )}
                     <div className="error-suggestion">
@@ -41,9 +64,20 @@ export const ErrorModal: React.FC<ErrorModalProps> = ({
                         <button className="modal-btn secondary" onClick={onChangeApiKey}>
                             Change API Key
                         </button>
-                        <button className="modal-btn primary" onClick={onClose}>
-                            Got it
-                        </button>
+                        {onRetry && (
+                            <button
+                                className="modal-btn primary"
+                                onClick={() => { onClose(); onRetry(); }}
+                                disabled={!canRetry}
+                            >
+                                {canRetry ? 'Try Again' : `Wait ${countdown}s`}
+                            </button>
+                        )}
+                        {!onRetry && (
+                            <button className="modal-btn primary" onClick={onClose}>
+                                Got it
+                            </button>
+                        )}
                     </div>
                 </div>
             </div>

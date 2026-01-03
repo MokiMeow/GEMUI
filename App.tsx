@@ -115,6 +115,7 @@ export default function App() {
     const [focusedArtifactIndex, setFocusedArtifactIndex] = useState<number | null>(null);
     const [inputValue, setInputValue] = useState<string>('');
     const [isLoading, setIsLoading] = useState<boolean>(false);
+    const lastPromptRef = useRef<string>('');
     const [placeholderIndex, setPlaceholderIndex] = useState(0);
     const [placeholders, setPlaceholders] = useState<string[]>(INITIAL_PLACEHOLDERS);
     const [mode, setMode] = useState<'chat' | 'visual'>('chat');
@@ -252,22 +253,28 @@ export default function App() {
     const postToFocusedIframe = useCallback((message: any) => {
         try {
             const iframe = document.querySelector<HTMLIFrameElement>('.artifact-card.focused iframe.artifact-iframe');
-            if (!iframe?.contentWindow) {
-                console.warn('No focused iframe found');
-                return false;
-            }
+            if (!iframe?.contentWindow) return false;
             iframe.contentWindow.postMessage(message, '*');
-            console.log('Posted to iframe:', message.type, message);
             return true;
         } catch (e) {
-            console.warn('PostMessage failed:', e);
             return false;
         }
     }, []);
 
+    // Track ready iframes
+    const readyIframesRef = useRef<Set<string>>(new Set());
+
     // Visual selection listener
     useEffect(() => {
         const onMessage = (e: MessageEvent) => {
+            // Handle iframe ready signal
+            if (e.data?.type === 'flashui:ready' && e.data?.artifactId) {
+                readyIframesRef.current.add(e.data.artifactId);
+                // Send current X-ray state to newly ready iframe
+                if (visualEditsEnabled && focusedArtifact?.id === e.data.artifactId) {
+                    postToFocusedIframe({ type: 'flashui:set-xray', artifactId: e.data.artifactId, enabled: visualXrayEnabled });
+                }
+            }
             const data = e.data as any;
             if (!data || typeof data !== 'object') return;
             if (data.type === 'flashui:select') {
@@ -443,6 +450,7 @@ export default function App() {
         const trimmedInput = promptToUse.trim();
 
         if (!trimmedInput || isLoading) return;
+        lastPromptRef.current = trimmedInput; // Store for retry
         if (!manualPrompt) setInputValue('');
 
         if (!apiKey) {
@@ -1163,6 +1171,7 @@ Return ONLY a raw JSON array: [{ "name": "Persona Name", "html": "..." }]
                     hideError();
                     openApiKeyModal(apiKey);
                 }}
+                onRetry={lastPromptRef.current ? () => handleSendMessage(lastPromptRef.current) : undefined}
             />
 
             <KeyboardShortcutsModal
