@@ -9,7 +9,8 @@ import React, { useState, useCallback, useEffect, useRef } from 'react';
 import type { GeneratedImage, ImageGenAspectRatio, ImageGenModel, ImageGenResolution } from './components/ImageGeneratorPanel';
 
 // Types
-import { Artifact, Session, ComponentVariation, VariationSuggestion } from './types';
+import { Artifact, Session } from './types';
+import { useVariations } from './hooks/useVariations';
 import { VisualSelection } from './visualEditor';
 
 // Constants
@@ -113,6 +114,24 @@ export default function App() {
 
     // UI State
     const [focusedArtifactIndex, setFocusedArtifactIndex] = useState<number | null>(null);
+
+    // Variations
+    const {
+        componentVariations,
+        setComponentVariations,
+        variationSuggestions,
+        buildingVariation,
+        isLoadingVariations,
+        handleGenerateVariations,
+        buildVariation,
+    } = useVariations({
+        apiKey,
+        currentSession,
+        focusedArtifactIndex,
+        openApiKeyModal,
+        handleApiError,
+        onOpenDrawer: () => setDrawerState({ isOpen: true, mode: 'variations', title: 'Variations', data: null }),
+    });
     const [inputValue, setInputValue] = useState<string>('');
     const [isLoading, setIsLoading] = useState<boolean>(false);
     const lastPromptRef = useRef<string>('');
@@ -166,9 +185,6 @@ export default function App() {
     }>>([]);
 
     // Other state
-    const [componentVariations, setComponentVariations] = useState<ComponentVariation[]>([]);
-    const [variationSuggestions, setVariationSuggestions] = useState<VariationSuggestion[]>([]);
-    const [buildingVariation, setBuildingVariation] = useState<string | null>(null);
     const [historyQuery, setHistoryQuery] = useState<string>('');
     const [favoritesOnly, setFavoritesOnly] = useState<boolean>(false);
     const [pendingFigmaExport, setPendingFigmaExport] = useState<boolean>(false);
@@ -910,111 +926,6 @@ ${artifact.html}`;
         }
     };
 
-    // Variations - Step 1: Generate suggestions
-    const handleGenerateVariations = useCallback(async () => {
-        if (!currentSession || focusedArtifactIndex === null) return;
-
-        if (!apiKey) {
-            openApiKeyModal();
-            return;
-        }
-
-        setIsLoading(true);
-        setComponentVariations([]);
-        setVariationSuggestions([]);
-        setBuildingVariation(null);
-        setDrawerState({ isOpen: true, mode: 'variations', title: 'Variations', data: null });
-
-        try {
-            const ai = new GoogleGenAI({ apiKey });
-
-            const prompt = `
-You are a master UI/UX designer. Suggest 4 RADICAL CONCEPTUAL VARIATIONS for: "${currentSession.prompt}".
-
-**STRICT IP SAFEGUARD:** No names of artists. Use physical and material metaphors.
-
-**YOUR TASK:**
-Generate 4 unique design direction ideas. For each:
-- Create a short evocative name (2-4 words)
-- Write a brief description (15-25 words) of the visual style, materials, and mood
-
-Return ONLY a raw JSON array: [{ "name": "Style Name", "description": "Brief visual description..." }]
-        `.trim();
-
-            const response = await ai.models.generateContent({
-                model: 'gemini-3-flash-preview',
-                contents: [{ parts: [{ text: prompt }], role: 'user' }],
-                config: { temperature: 1.2 }
-            });
-
-            const text = response.text || '[]';
-            const jsonMatch = text.match(/\[[\s\S]*\]/);
-            if (!jsonMatch) throw new Error('Failed to parse suggestions.');
-            const parsed = JSON.parse(jsonMatch[0]) as Array<{ name?: string; description?: string }>;
-            const cleaned = (Array.isArray(parsed) ? parsed : [])
-                .filter((v) => typeof v?.name === 'string' && typeof v?.description === 'string')
-                .slice(0, 4)
-                .map((v) => ({ name: v.name as string, description: v.description as string }));
-            setVariationSuggestions(cleaned);
-        } catch (e: any) {
-            handleApiError(e);
-        } finally {
-            setIsLoading(false);
-        }
-    }, [currentSession, focusedArtifactIndex, apiKey, openApiKeyModal, handleApiError]);
-
-    // Variations - Step 2: Build selected variation
-    const buildVariation = useCallback(async (suggestion: VariationSuggestion) => {
-        if (!currentSession || focusedArtifactIndex === null) return;
-
-        if (!apiKey) {
-            openApiKeyModal();
-            return;
-        }
-
-        setBuildingVariation(suggestion.name);
-        setIsLoading(true);
-
-        try {
-            const ai = new GoogleGenAI({ apiKey });
-
-            const prompt = `
-You are Flash UI. Create a stunning, high-fidelity UI component for: "${currentSession.prompt}".
-
-**DESIGN DIRECTION: ${suggestion.name}**
-${suggestion.description}
-
-**VISUAL EXECUTION RULES:**
-1. Fully embrace the specified design direction in every CSS choice
-2. Use high-quality web fonts and bold typography
-3. Include subtle, high-performance CSS animations
-4. Be bold with negative space and hierarchy
-5. No artist names or trademarks
-
-Return ONLY RAW HTML. No markdown fences.
-        `.trim();
-
-            const response = await ai.models.generateContent({
-                model: 'gemini-3-flash-preview',
-                contents: [{ parts: [{ text: prompt }], role: 'user' }],
-            });
-
-            let html = (response.text || '').trim();
-            if (html.startsWith('```html')) html = html.substring(7).trimStart();
-            if (html.startsWith('```')) html = html.substring(3).trimStart();
-            if (html.endsWith('```')) html = html.substring(0, html.length - 3).trimEnd();
-
-            if (html) {
-                setComponentVariations([{ name: suggestion.name, html }]);
-            }
-        } catch (e: any) {
-            handleApiError(e);
-        } finally {
-            setIsLoading(false);
-            setBuildingVariation(null);
-        }
-    }, [currentSession, focusedArtifactIndex, apiKey, openApiKeyModal, handleApiError]);
-
     const applyVariation = (html: string) => {
         if (focusedArtifactIndex === null) return;
         setSessions(prev => prev.map((sess, i) =>
@@ -1178,7 +1089,7 @@ Return ONLY RAW HTML. No markdown fences.
         setTimeout(() => inputRef.current?.focus(), 100);
     };
 
-    const isLoadingDrawer = isLoading && drawerState.mode === 'variations' && variationSuggestions.length === 0 && componentVariations.length === 0;
+    const isLoadingDrawer = isLoadingVariations && drawerState.mode === 'variations' && variationSuggestions.length === 0 && componentVariations.length === 0;
 
     return (
         <>
@@ -1288,7 +1199,7 @@ Return ONLY RAW HTML. No markdown fences.
                                     <button
                                         className="regenerate-btn"
                                         onClick={handleGenerateVariations}
-                                        disabled={isLoading}
+                                        disabled={isLoadingVariations}
                                     >
                                         ↻ New ideas
                                     </button>
@@ -1298,7 +1209,7 @@ Return ONLY RAW HTML. No markdown fences.
                                         key={i}
                                         className={`suggestion-card ${buildingVariation === s.name ? 'building' : ''}`}
                                         onClick={() => buildVariation(s)}
-                                        disabled={isLoading}
+                                        disabled={isLoadingVariations}
                                     >
                                         <div className="suggestion-name">{s.name}</div>
                                         <div className="suggestion-desc">{s.description}</div>
@@ -1683,41 +1594,45 @@ Return ONLY RAW HTML. No markdown fences.
                             </button>
                         )}
 
-                        {referenceImages.length > 0 && (
-                            <div className="ref-images">
-                                {referenceImages.map((img) => (
-                                    <div key={img.id} className="ref-thumb" onClick={() => setPreviewImage({ dataUrl: img.dataUrl, name: img.name })}>
-                                        <img src={img.dataUrl} alt={img.name} />
-                                        <button className="ref-thumb-remove" onClick={(e) => { e.stopPropagation(); removeReference(img.id); }}>×</button>
+                        {focusedArtifactIndex === null && (
+                            <>
+                                {referenceImages.length > 0 && (
+                                    <div className="ref-images">
+                                        {referenceImages.map((img) => (
+                                            <div key={img.id} className="ref-thumb" onClick={() => setPreviewImage({ dataUrl: img.dataUrl, name: img.name })}>
+                                                <img src={img.dataUrl} alt={img.name} />
+                                                <button className="ref-thumb-remove" onClick={(e) => { e.stopPropagation(); removeReference(img.id); }}>×</button>
+                                            </div>
+                                        ))}
                                     </div>
-                                ))}
-                            </div>
+                                )}
+
+                                <label className="attach-btn" title="Attach reference">
+                                    <input
+                                        type="file"
+                                        accept="image/*"
+                                        multiple
+                                        onChange={(e) => {
+                                            const files = e.target.files;
+                                            if (files) {
+                                                Array.from(files).forEach((f: File) => onReferenceFile(f));
+                                            }
+                                            e.target.value = '';
+                                        }}
+                                        disabled={isLoading}
+                                    />
+                                    <PlusIcon />
+                                </label>
+
+                                <InputOptionsMenu
+                                    prompts={sessions.map(s => s.prompt)}
+                                    selectedTheme={selectedTheme}
+                                    onSelectPrompt={(prompt) => setInputValue(prompt)}
+                                    onSelectTheme={(theme) => setSelectedTheme(theme)}
+                                    disabled={isLoading}
+                                />
+                            </>
                         )}
-
-                        <label className="attach-btn" title="Attach reference">
-                            <input
-                                type="file"
-                                accept="image/*"
-                                multiple
-                                onChange={(e) => {
-                                    const files = e.target.files;
-                                    if (files) {
-                                        Array.from(files).forEach((f: File) => onReferenceFile(f));
-                                    }
-                                    e.target.value = '';
-                                }}
-                                disabled={isLoading}
-                            />
-                            <PlusIcon />
-                        </label>
-
-                        <InputOptionsMenu
-                            prompts={sessions.map(s => s.prompt)}
-                            selectedTheme={selectedTheme}
-                            onSelectPrompt={(prompt) => setInputValue(prompt)}
-                            onSelectTheme={(theme) => setSelectedTheme(theme)}
-                            disabled={isLoading}
-                        />
 
                         <div className="input-field-wrap">
                             {!isLoading ? (
