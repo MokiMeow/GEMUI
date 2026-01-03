@@ -135,6 +135,7 @@ export default function App() {
     const [exportDropdownOpen, setExportDropdownOpen] = useState<boolean>(false);
     const [dropdownOpen, setDropdownOpen] = useState<boolean>(false);
     const [showShortcutsModal, setShowShortcutsModal] = useState<boolean>(false);
+    const [previewImage, setPreviewImage] = useState<{ dataUrl: string; name: string } | null>(null);
 
     // Visual editing state
     const [visualSelection, setVisualSelection] = useState<VisualSelection | null>(null);
@@ -365,8 +366,8 @@ export default function App() {
     const onReferenceFile = async (file: File | null) => {
         if (!file) return;
         if (!file.type.startsWith('image/')) { showToast('Please select an image'); return; }
-        const maxBytes = 2_000_000;
-        if (file.size > maxBytes) { showToast('Image too large (max 2MB)'); return; }
+        const maxBytes = 20_000_000;
+        if (file.size > maxBytes) { showToast('Image too large (max 20MB)'); return; }
         const dataUrl = await new Promise<string>((resolve, reject) => {
             const r = new FileReader();
             r.onload = () => resolve(String(r.result || ''));
@@ -434,8 +435,15 @@ export default function App() {
                 ? `Use the "${selectedTheme.name}" color theme with these colors: ${selectedTheme.colors.join(', ')}. ${selectedTheme.description}.`
                 : '';
 
+            const referenceInstruction = referenceImages.length > 0
+                ? `**REFERENCE IMAGES PROVIDED:** The user has attached ${referenceImages.length} reference image(s). These images serve TWO purposes:
+1. **Style Reference**: Analyze their visual style, colors, layout patterns, and aesthetic to inspire your design.
+2. **Content to Include**: If the image appears to be content (photo, logo, avatar, product image), include it directly in the design using a placeholder that represents where it would go.`
+                : '';
+
             const stylePrompt = `Generate 3 distinct, highly evocative design directions for: "${trimmedInput}".
 ${themeInstruction}
+${referenceInstruction}
 **STRICT IP SAFEGUARD:** Never use artist or brand names. Use physical and material metaphors.
 Return ONLY a raw JSON array of 3 creative names (e.g. ["Tactile Risograph Press", "Kinetic Silhouette Balance", "Primary Pigment Gridwork"]).`;
 
@@ -467,11 +475,23 @@ Return ONLY a raw JSON array of 3 creative names (e.g. ["Tactile Risograph Press
 
             const generateArtifact = async (artifact: Artifact, styleInstruction: string) => {
                 try {
+                    const imagePlaceholders = referenceImages.slice(0, 4).map((_, i) => `__FLASHUI_IMAGE_${i + 1}__`);
+                    const wantsImageEmbedded = /\b(add|include|put|use|with|show)\s+(this|my|the)?\s*(image|photo|picture|logo|pic|avatar|icon)\b/i.test(trimmedInput)
+                        || /\b(my|this)\s*(image|photo|picture|logo|pic|avatar)\b/i.test(trimmedInput);
+                    const refImageInstruction = referenceImages.length > 0
+                        ? wantsImageEmbedded
+                            ? `**USER IMAGES:** The user wants their uploaded image(s) INCLUDED in the design. Use these EXACT placeholder values as img src:
+${imagePlaceholders.map((p, i) => `   - Image ${i + 1}: src="${p}"`).join('\n')}
+These will be replaced with actual images automatically.`
+                            : `**REFERENCE IMAGES:** The user provided ${referenceImages.length} reference image(s) for STYLE INSPIRATION ONLY. Analyze their visual style, colors, layout patterns, and typography. Apply this aesthetic to your design. Do NOT include the actual images in the output - just match their style.`
+                        : '';
+
                     const prompt = `
 You are Flash UI. Create a stunning, high-fidelity UI component for: "${trimmedInput}".
 
 **CONCEPTUAL DIRECTION: ${styleInstruction}**
 ${themeInstruction ? `**COLOR THEME: ${themeInstruction}**` : ''}
+${refImageInstruction}
 
 **VISUAL EXECUTION RULES:**
 1. **Materiality**: Use the specified metaphor to drive every CSS choice. (e.g. if Risograph, use \`feTurbulence\` for grain and \`mix-blend-mode: multiply\` for ink layering).
@@ -479,6 +499,7 @@ ${themeInstruction ? `**COLOR THEME: ${themeInstruction}**` : ''}
 3. **Motion**: Include subtle, high-performance CSS/JS animations (hover transitions, entry reveals).
 4. **IP SAFEGUARD**: No artist names or trademarks.
 5. **Layout**: Be bold with negative space and hierarchy. Avoid generic cards.
+${referenceImages.length > 0 ? '6. **REFERENCE MATCH**: Your design MUST reflect the style, colors, and aesthetic of the provided reference images.' : ''}
 
 Return ONLY RAW HTML. No markdown fences.
           `.trim();
@@ -520,6 +541,12 @@ Return ONLY RAW HTML. No markdown fences.
                     if (finalHtml.startsWith('```html')) finalHtml = finalHtml.substring(7).trimStart();
                     if (finalHtml.startsWith('```')) finalHtml = finalHtml.substring(3).trimStart();
                     if (finalHtml.endsWith('```')) finalHtml = finalHtml.substring(0, finalHtml.length - 3).trimEnd();
+
+                    // Replace image placeholders with actual image data URLs
+                    referenceImages.slice(0, 4).forEach((img, i) => {
+                        const placeholder = `__FLASHUI_IMAGE_${i + 1}__`;
+                        finalHtml = finalHtml.split(placeholder).join(img.dataUrl);
+                    });
 
                     setSessions(prev => prev.map(sess =>
                         sess.id === sessionId ? {
@@ -1096,6 +1123,16 @@ Return ONLY a raw JSON array: [{ "name": "Persona Name", "html": "..." }]
                 onClose={() => setShowShortcutsModal(false)}
             />
 
+            {previewImage && (
+                <div className="modal-overlay" onClick={() => setPreviewImage(null)}>
+                    <div className="image-preview-modal" onClick={(e) => e.stopPropagation()}>
+                        <button className="modal-close" onClick={() => setPreviewImage(null)}>×</button>
+                        <img src={previewImage.dataUrl} alt={previewImage.name} />
+                        <div className="image-preview-name">{previewImage.name}</div>
+                    </div>
+                </div>
+            )}
+
             <SideDrawer
                 isOpen={drawerState.isOpen}
                 onClose={() => setDrawerState(s => ({ ...s, isOpen: false }))}
@@ -1472,9 +1509,9 @@ Return ONLY a raw JSON array: [{ "name": "Persona Name", "html": "..." }]
                         {referenceImages.length > 0 && (
                             <div className="ref-images">
                                 {referenceImages.map((img) => (
-                                    <div key={img.id} className="ref-thumb">
+                                    <div key={img.id} className="ref-thumb" onClick={() => setPreviewImage({ dataUrl: img.dataUrl, name: img.name })}>
                                         <img src={img.dataUrl} alt={img.name} />
-                                        <button className="ref-thumb-remove" onClick={() => removeReference(img.id)}>×</button>
+                                        <button className="ref-thumb-remove" onClick={(e) => { e.stopPropagation(); removeReference(img.id); }}>×</button>
                                     </div>
                                 ))}
                             </div>
@@ -1490,6 +1527,7 @@ Return ONLY a raw JSON array: [{ "name": "Persona Name", "html": "..." }]
                                     if (files) {
                                         Array.from(files).forEach((f: File) => onReferenceFile(f));
                                     }
+                                    e.target.value = '';
                                 }}
                                 disabled={isLoading}
                             />
