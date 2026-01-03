@@ -46,6 +46,7 @@ export const Tooltip: React.FC<TooltipProps> = ({
             className="tooltip-wrapper"
             onMouseEnter={showTooltip}
             onMouseLeave={hideTooltip}
+            onMouseDown={hideTooltip}
             onFocus={showTooltip}
             onBlur={hideTooltip}
         >
