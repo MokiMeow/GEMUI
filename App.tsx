@@ -28,7 +28,7 @@ import { useToast, useApiKey, useSessionStorage, useErrorModal, useFocusNavigati
 import { generateId } from './utils';
 import { downloadHtml, downloadTextFile, copyToClipboard, downloadBatchAsZip } from './utils/download';
 import { convertToReact, convertToVue, convertToTailwind, convertToShadcn, convertToMUI, convertToChakra, openInCodeSandbox, openInStackBlitz } from './utils/convert';
-import { generateShortShareUrl, parseSharedDesignFromUrl, clearShareFromUrl } from './utils/share';
+import { generateShareUrl, parseSharedDesignFromUrl, clearShareFromUrl } from './utils/share';
 import { formatTokensAsCss, formatTokensAsJson, downloadTokensAsCss, downloadTokensAsJson } from './utils/designSystem';
 import { analyzeArtifactHtml } from './artifactTools';
 
@@ -173,8 +173,6 @@ export default function App() {
     const [favoritesOnly, setFavoritesOnly] = useState<boolean>(false);
     const [pendingFigmaExport, setPendingFigmaExport] = useState<boolean>(false);
     const [sharePreview, setSharePreview] = useState<{ html: string; prompt: string; styleName: string } | null>(null);
-    const [shareUrl, setShareUrl] = useState<string | null>(null);
-    const [isCreatingShareLink, setIsCreatingShareLink] = useState(false);
 
     // Image generation (Gemini Image models)
     const [imageGenPrompt, setImageGenPrompt] = useState<string>('');
@@ -1252,18 +1250,14 @@ Return ONLY RAW HTML. No markdown fences.
                         </div>
                         <button
                             className="share-copy-btn"
-                            disabled={isCreatingShareLink}
                             onClick={async () => {
-                                setIsCreatingShareLink(true);
-                                const url = await generateShortShareUrl(sharePreview.html, sharePreview.styleName, sharePreview.prompt);
+                                const url = generateShareUrl(sharePreview.html, sharePreview.styleName, sharePreview.prompt);
                                 await copyToClipboard(url);
-                                setIsCreatingShareLink(false);
                                 showToast('Link copied!');
                                 setSharePreview(null);
-                                setShareUrl(null);
                             }}
                         >
-                            {isCreatingShareLink ? 'Creating link...' : 'Copy Share Link'}
+                            Copy Share Link
                         </button>
                     </div>
                 </div>

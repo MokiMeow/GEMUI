@@ -1,7 +1,6 @@
 /**
  * Share Link utilities for Flash UI
- * - Localhost: Uses long URL with encoded data
- * - Production: Uses is.gd URL shortener
+ * Uses compressed URL encoding for sharing designs
  */
 
 import { compressToEncodedURIComponent, decompressFromEncodedURIComponent } from 'lz-string';
@@ -18,14 +17,6 @@ export interface ShareData {
 export interface SharedDesign extends ShareData {
     timestamp: number;
 }
-
-/**
- * Check if running on localhost
- */
-const isLocalhost = (): boolean => {
-    const host = window.location.hostname;
-    return host === 'localhost' || host === '127.0.0.1' || host.startsWith('192.168.');
-};
 
 /**
  * Minify HTML to reduce URL size
@@ -74,9 +65,9 @@ export const decodeShareData = (encoded: string): ShareData | null => {
 };
 
 /**
- * Generate long shareable URL with encoded data
+ * Generate shareable URL with encoded data
  */
-export const generateLongShareUrl = (
+export const generateShareUrl = (
     html: string,
     styleName: string,
     prompt: string
@@ -87,46 +78,6 @@ export const generateLongShareUrl = (
     url.hash = '';
     url.searchParams.set('share', encoded);
     return url.toString();
-};
-
-/**
- * Shorten URL using is.gd (for production only)
- */
-const shortenWithIsGd = async (longUrl: string): Promise<string> => {
-    try {
-        const response = await fetch(
-            `https://is.gd/create.php?format=json&url=${encodeURIComponent(longUrl)}`
-        );
-        if (!response.ok) throw new Error('Shortener failed');
-        const data = await response.json();
-        if (data.shorturl) {
-            return data.shorturl;
-        }
-        throw new Error(data.errormessage || 'Unknown error');
-    } catch {
-        return longUrl;
-    }
-};
-
-/**
- * Generate shareable URL
- * - Localhost: returns long URL (works across tabs)
- * - Production: returns short is.gd URL
- */
-export const generateShortShareUrl = async (
-    html: string,
-    styleName: string,
-    prompt: string
-): Promise<string> => {
-    const longUrl = generateLongShareUrl(html, styleName, prompt);
-
-    // For localhost, just return the long URL
-    if (isLocalhost()) {
-        return longUrl;
-    }
-
-    // For production, use is.gd shortener
-    return shortenWithIsGd(longUrl);
 };
 
 /**
