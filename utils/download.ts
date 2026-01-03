@@ -2,6 +2,8 @@
  * Download utility functions for Flash UI
  */
 
+import JSZip from 'jszip';
+
 /**
  * Wrap raw HTML in a proper document structure
  */
@@ -57,4 +59,56 @@ export const copyToClipboard = async (text: string): Promise<boolean> => {
         console.warn('Failed to copy to clipboard:', e);
         return false;
     }
+};
+
+/**
+ * Artifact data for batch export
+ */
+interface ExportArtifact {
+    styleName: string;
+    html: string;
+}
+
+/**
+ * Sanitize filename by removing invalid characters
+ */
+const sanitizeFilename = (name: string): string => {
+    return name
+        .replace(/[<>:"/\\|?*]/g, '')
+        .replace(/\s+/g, '-')
+        .toLowerCase()
+        .slice(0, 50);
+};
+
+/**
+ * Download all artifacts as a ZIP file
+ */
+export const downloadBatchAsZip = async (
+    artifacts: ExportArtifact[],
+    sessionPrompt: string
+): Promise<void> => {
+    const zip = new JSZip();
+    const folderName = sanitizeFilename(sessionPrompt) || 'flash-ui-export';
+    const folder = zip.folder(folderName);
+
+    if (!folder) {
+        throw new Error('Failed to create ZIP folder');
+    }
+
+    artifacts.forEach((artifact, index) => {
+        const html = wrapHtmlDocument(artifact.html);
+        const filename = `${index + 1}-${sanitizeFilename(artifact.styleName)}.html`;
+        folder.file(filename, html);
+    });
+
+    // Generate and download ZIP
+    const blob = await zip.generateAsync({ type: 'blob' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${folderName}.zip`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
 };

@@ -440,7 +440,45 @@
 }
 
 .export-menu {
-    min-width: 200px;
+    min-width: 220px;
+    max-height: 70vh;
+    overflow-y: auto;
+}
+
+/* === Dropdown Submenus === */
+.dropdown-submenu {
+    position: relative;
+}
+
+.dropdown-submenu-trigger {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+}
+
+.submenu-arrow {
+    font-size: 14px;
+    opacity: 0.5;
+    margin-left: auto;
+    padding-left: 8px;
+}
+
+.dropdown-submenu-content {
+    display: none;
+    padding-left: 24px;
+    margin-top: 2px;
+    border-left: 1px solid rgba(255, 255, 255, 0.08);
+    margin-left: 12px;
+}
+
+.dropdown-submenu-content.open {
+    display: block;
+}
+
+.dropdown-submenu-content .dropdown-item {
+    padding: 8px 12px;
+    font-size: 12px;
 }
 
 /* === API Key Button States === */
@@ -451,5 +489,169 @@
 
 .header-btn.needs-key {
     color: var(--text-secondary);
+}
+
+/* === Input Options Menu (Combined History + Theme) === */
+.input-options-menu {
+    position: relative;
+}
+
+.input-options-btn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 38px;
+    height: 38px;
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: var(--radius-full);
+    color: var(--text-tertiary);
+    cursor: pointer;
+    transition: all var(--transition-fast);
+}
+
+.input-options-btn:hover:not(:disabled),
+.input-options-btn.active {
+    background: rgba(255, 255, 255, 0.08);
+    color: var(--text-primary);
+    border-color: rgba(255, 255, 255, 0.15);
+}
+
+.input-options-btn:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+.input-options-dropdown {
+    position: absolute;
+    bottom: calc(100% + 12px);
+    left: 0;
+    width: 300px;
+    background: rgba(24, 24, 27, 0.95);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: var(--radius-lg);
+    box-shadow:
+        0 12px 40px rgba(0, 0, 0, 0.4),
+        inset 0 1px 0 rgba(255, 255, 255, 0.05);
+    z-index: 200;
+    overflow: hidden;
+    animation: slideUp 0.15s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+@keyframes slideUp {
+    from {
+        opacity: 0;
+        transform: translateY(8px) scale(0.95);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+    }
+}
+
+.input-options-tabs {
+    display: flex;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.input-options-tab {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    padding: 12px;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--text-tertiary);
+    background: transparent;
+    border: none;
+    cursor: pointer;
+    transition: all var(--transition-fast);
+}
+
+.input-options-tab:hover {
+    color: var(--text-secondary);
+    background: rgba(255, 255, 255, 0.04);
+}
+
+.input-options-tab.active {
+    color: var(--text-primary);
+    background: rgba(255, 255, 255, 0.06);
+}
+
+.input-options-content {
+    max-height: 260px;
+    overflow-y: auto;
+}
+
+.input-options-empty {
+    padding: 24px;
+    text-align: center;
+    font-size: 13px;
+    color: var(--text-muted);
+}
+
+.input-options-list {
+    padding: 6px;
+}
+
+.input-options-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+    padding: 10px 12px;
+    font-size: 13px;
+    color: var(--text-secondary);
+    background: transparent;
+    border: none;
+    border-radius: var(--radius-md);
+    text-align: left;
+    cursor: pointer;
+    transition: all var(--transition-fast);
+}
+
+.input-options-item:hover {
+    background: rgba(255, 255, 255, 0.08);
+    color: var(--text-primary);
+}
+
+.input-options-item.active {
+    background: rgba(59, 130, 246, 0.15);
+    color: var(--accent-blue);
+}
+
+.input-options-item-text {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    line-height: 1.4;
+}
+
+.theme-option {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+}
+
+.theme-option-name {
+    font-weight: 450;
+}
+
+.theme-option-colors {
+    display: flex;
+    gap: 4px;
+}
+
+.theme-option-colors .theme-color-dot {
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    border: 2px solid rgba(0, 0, 0, 0.2);
 }
 

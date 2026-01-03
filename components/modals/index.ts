@@ -4,3 +4,4 @@
 
 export { ApiKeyModal } from './ApiKeyModal';
 export { ErrorModal } from './ErrorModal';
+export { KeyboardShortcutsModal } from './KeyboardShortcutsModal';

@@ -26,8 +26,11 @@ import { useToast, useApiKey, useSessionStorage, useErrorModal, useFocusNavigati
 
 // Utils
 import { generateId } from './utils';
-import { downloadHtml, downloadTextFile, copyToClipboard } from './utils/download';
-import { convertToReact, convertToVue, openInCodeSandbox } from './utils/convert';
+import { downloadHtml, downloadTextFile, copyToClipboard, downloadBatchAsZip } from './utils/download';
+import { convertToReact, convertToVue, convertToTailwind, convertToShadcn, convertToMUI, convertToChakra, openInCodeSandbox, openInStackBlitz } from './utils/convert';
+import { generateShareUrl, parseSharedDesignFromUrl, clearShareFromUrl } from './utils/share';
+import { formatTokensAsCss, formatTokensAsJson, downloadTokensAsCss, downloadTokensAsJson } from './utils/designSystem';
+import { analyzeArtifactHtml } from './artifactTools';
 
 // Components
 import {
@@ -43,8 +46,10 @@ import {
     CreditsFooter,
     VisualSidebar,
     ImageGeneratorPanel,
+    InputOptionsMenu,
     ApiKeyModal,
     ErrorModal,
+    KeyboardShortcutsModal,
     ThinkingIcon,
     ArrowLeftIcon,
     ArrowRightIcon,
@@ -57,7 +62,6 @@ import {
 } from './components';
 
 // Utilities
-import { analyzeArtifactHtml } from './artifactTools';
 import { injectVisualEditor } from './visualEditor';
 import {
     buildLayers,
@@ -85,6 +89,7 @@ export default function App() {
         setCurrentSessionIndex,
         currentSession,
         clearAllSessions,
+        deleteSession,
     } = useSessionStorage();
 
     // Toast notifications
@@ -129,6 +134,7 @@ export default function App() {
     const [showStyleChips, setShowStyleChips] = useState<boolean>(false);
     const [exportDropdownOpen, setExportDropdownOpen] = useState<boolean>(false);
     const [dropdownOpen, setDropdownOpen] = useState<boolean>(false);
+    const [showShortcutsModal, setShowShortcutsModal] = useState<boolean>(false);
 
     // Visual editing state
     const [visualSelection, setVisualSelection] = useState<VisualSelection | null>(null);
@@ -140,9 +146,12 @@ export default function App() {
         color: '',
         backgroundColor: '',
         fontSize: '',
+        fontWeight: '',
         padding: '',
         margin: '',
         borderRadius: '',
+        border: '',
+        opacity: '',
     });
 
     // Reference images
@@ -195,6 +204,32 @@ export default function App() {
 
     // Focus input on mount
     useEffect(() => { inputRef.current?.focus(); }, []);
+
+    // Load shared design from URL on mount
+    useEffect(() => {
+        const sharedDesign = parseSharedDesignFromUrl();
+        if (sharedDesign) {
+            const newSession: Session = {
+                id: generateId(),
+                prompt: sharedDesign.prompt,
+                timestamp: sharedDesign.timestamp,
+                artifacts: [{
+                    id: generateId(),
+                    styleName: sharedDesign.styleName || 'Shared Design',
+                    html: sharedDesign.html,
+                    status: 'complete',
+                }],
+            };
+            setSessions(prev => [...prev, newSession]);
+            setCurrentSessionIndex(sessions.length);
+            setFocusedArtifactIndex(0);
+            setMode('chat');
+            setIsNewDesignMode(false);
+            clearShareFromUrl();
+            showToast('Loaded shared design');
+        }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []);
 
     // Cycle placeholders
     useEffect(() => {
@@ -263,9 +298,12 @@ export default function App() {
             color: visualSelection.computed?.color || '',
             backgroundColor: visualSelection.computed?.backgroundColor || '',
             fontSize: visualSelection.computed?.fontSize || '',
+            fontWeight: visualSelection.computed?.fontWeight || '',
             padding: visualSelection.computed?.padding || '',
             margin: visualSelection.computed?.margin || '',
             borderRadius: visualSelection.computed?.borderRadius || '',
+            border: visualSelection.computed?.border || '',
+            opacity: visualSelection.computed?.opacity || '',
         });
     }, [visualSelection]);
 
@@ -311,6 +349,7 @@ export default function App() {
         onFocusInput: () => inputRef.current?.focus(),
         onPrev: prevItem,
         onNext: nextItem,
+        onShowShortcuts: () => setShowShortcutsModal(true),
     });
 
     useOutsideClickClose({
@@ -640,9 +679,12 @@ Return ONLY RAW HTML. No markdown fences.
             color: visualEditDraft.color || '',
             'background-color': visualEditDraft.backgroundColor || '',
             'font-size': visualEditDraft.fontSize || '',
+            'font-weight': visualEditDraft.fontWeight || '',
             padding: visualEditDraft.padding || '',
             margin: visualEditDraft.margin || '',
             'border-radius': visualEditDraft.borderRadius || '',
+            border: visualEditDraft.border || '',
+            opacity: visualEditDraft.opacity || '',
         });
         if (!updated) return showToast('Could not apply');
         applyArtifactHtml(focusedArtifact.id, updated);
@@ -1049,6 +1091,11 @@ Return ONLY a raw JSON array: [{ "name": "Persona Name", "html": "..." }]
                 }}
             />
 
+            <KeyboardShortcutsModal
+                isOpen={showShortcutsModal}
+                onClose={() => setShowShortcutsModal(false)}
+            />
+
             <SideDrawer
                 isOpen={drawerState.isOpen}
                 onClose={() => setDrawerState(s => ({ ...s, isOpen: false }))}
@@ -1116,20 +1163,35 @@ Return ONLY a raw JSON array: [{ "name": "Persona Name", "html": "..." }]
                                         const date = new Date(s.timestamp).toLocaleString();
                                         const favCount = Array.isArray(s.favoriteArtifactIds) ? s.favoriteArtifactIds.length : 0;
                                         return (
-                                            <button
+                                            <div
                                                 key={s.id}
                                                 className={`history-item ${isActive ? 'active' : ''}`}
-                                                onClick={() => {
-                                                    const idx = sessions.findIndex((x) => x.id === s.id);
-                                                    setCurrentSessionIndex(idx);
-                                                    setFocusedArtifactIndex(null);
-                                                    setIsNewDesignMode(false);
-                                                    setDrawerState(st => ({ ...st, isOpen: false }));
-                                                }}
                                             >
-                                                <div className="history-prompt">{s.prompt}</div>
-                                                <div className="history-meta">{date}{favCount > 0 ? ` • ${favCount} fav` : ''}</div>
-                                            </button>
+                                                <button
+                                                    className="history-item-content"
+                                                    onClick={() => {
+                                                        const idx = sessions.findIndex((x) => x.id === s.id);
+                                                        setCurrentSessionIndex(idx);
+                                                        setFocusedArtifactIndex(null);
+                                                        setIsNewDesignMode(false);
+                                                        setDrawerState(st => ({ ...st, isOpen: false }));
+                                                    }}
+                                                >
+                                                    <div className="history-prompt">{s.prompt}</div>
+                                                    <div className="history-meta">{date}{favCount > 0 ? ` • ${favCount} fav` : ''}</div>
+                                                </button>
+                                                <button
+                                                    className="history-delete-btn"
+                                                    onClick={(e) => {
+                                                        e.stopPropagation();
+                                                        deleteSession(s.id);
+                                                        showToast('Session deleted');
+                                                    }}
+                                                    title="Delete session"
+                                                >
+                                                    ×
+                                                </button>
+                                            </div>
                                         );
                                     })}
                             </>
@@ -1284,6 +1346,22 @@ Return ONLY a raw JSON array: [{ "name": "Persona Name", "html": "..." }]
                             if (focusedArtifact) copyText(convertToVue(focusedArtifact.html), 'Vue component copied');
                             setExportDropdownOpen(false);
                         }}
+                        onCopyTailwind={() => {
+                            if (focusedArtifact) copyText(convertToTailwind(focusedArtifact.html), 'Tailwind code copied');
+                            setExportDropdownOpen(false);
+                        }}
+                        onCopyShadcn={() => {
+                            if (focusedArtifact) copyText(convertToShadcn(focusedArtifact.html), 'shadcn/ui component copied');
+                            setExportDropdownOpen(false);
+                        }}
+                        onCopyMUI={() => {
+                            if (focusedArtifact) copyText(convertToMUI(focusedArtifact.html), 'Material UI component copied');
+                            setExportDropdownOpen(false);
+                        }}
+                        onCopyChakra={() => {
+                            if (focusedArtifact) copyText(convertToChakra(focusedArtifact.html), 'Chakra UI component copied');
+                            setExportDropdownOpen(false);
+                        }}
                         onDownloadHtml={() => {
                             if (focusedArtifact) downloadHtml('flash-ui-export.html', focusedArtifact.html);
                             setExportDropdownOpen(false);
@@ -1292,6 +1370,62 @@ Return ONLY a raw JSON array: [{ "name": "Persona Name", "html": "..." }]
                             if (focusedArtifact) {
                                 openInCodeSandbox(focusedArtifact.html);
                                 showToast('Opening CodeSandbox...');
+                            }
+                            setExportDropdownOpen(false);
+                        }}
+                        onOpenStackBlitz={() => {
+                            if (focusedArtifact) {
+                                openInStackBlitz(focusedArtifact.html);
+                                showToast('Opening StackBlitz...');
+                            }
+                            setExportDropdownOpen(false);
+                        }}
+                        onShareLink={async () => {
+                            if (focusedArtifact && currentSession) {
+                                const url = generateShareUrl(focusedArtifact.html, focusedArtifact.styleName, currentSession.prompt);
+                                await copyToClipboard(url);
+                                showToast('Share link copied!');
+                            }
+                            setExportDropdownOpen(false);
+                        }}
+                        onDownloadTokensCss={() => {
+                            if (focusedArtifact) {
+                                const analysis = analyzeArtifactHtml(focusedArtifact.html);
+                                downloadTokensAsCss(analysis.tokens);
+                                showToast('Design tokens downloaded');
+                            }
+                            setExportDropdownOpen(false);
+                        }}
+                        onDownloadTokensJson={() => {
+                            if (focusedArtifact) {
+                                const analysis = analyzeArtifactHtml(focusedArtifact.html);
+                                downloadTokensAsJson(analysis.tokens);
+                                showToast('Design tokens downloaded');
+                            }
+                            setExportDropdownOpen(false);
+                        }}
+                        onCopyTokensCss={() => {
+                            if (focusedArtifact) {
+                                const analysis = analyzeArtifactHtml(focusedArtifact.html);
+                                copyText(formatTokensAsCss(analysis.tokens), 'CSS tokens copied');
+                            }
+                            setExportDropdownOpen(false);
+                        }}
+                        onCopyTokensJson={() => {
+                            if (focusedArtifact) {
+                                const analysis = analyzeArtifactHtml(focusedArtifact.html);
+                                copyText(formatTokensAsJson(analysis.tokens), 'JSON tokens copied');
+                            }
+                            setExportDropdownOpen(false);
+                        }}
+                        onDownloadAllAsZip={async () => {
+                            if (currentSession && currentSession.artifacts.length > 0) {
+                                try {
+                                    await downloadBatchAsZip(currentSession.artifacts, currentSession.prompt);
+                                    showToast('ZIP downloaded');
+                                } catch {
+                                    showToast('Failed to create ZIP');
+                                }
                             }
                             setExportDropdownOpen(false);
                         }}
@@ -1362,15 +1496,12 @@ Return ONLY a raw JSON array: [{ "name": "Persona Name", "html": "..." }]
                             <PlusIcon />
                         </label>
 
-                        <ThemeDropdown
+                        <InputOptionsMenu
+                            prompts={sessions.map(s => s.prompt)}
                             selectedTheme={selectedTheme}
-                            isOpen={themeDropdownOpen}
-                            isDisabled={isLoading}
-                            onToggle={() => setThemeDropdownOpen(!themeDropdownOpen)}
-                            onSelect={(theme) => {
-                                setSelectedTheme(theme);
-                                setThemeDropdownOpen(false);
-                            }}
+                            onSelectPrompt={(prompt) => setInputValue(prompt)}
+                            onSelectTheme={(theme) => setSelectedTheme(theme)}
+                            disabled={isLoading}
                         />
 
                         <div className="input-field-wrap">

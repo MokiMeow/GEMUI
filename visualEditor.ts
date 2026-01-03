@@ -98,6 +98,8 @@ export const injectVisualEditor = (rawHtml: string, artifactId: string) => {
       padding: pick('padding').trim(),
       margin: pick('margin').trim(),
       borderRadius: pick('border-radius').trim(),
+      border: pick('border').trim(),
+      opacity: pick('opacity').trim(),
     };
   };
 

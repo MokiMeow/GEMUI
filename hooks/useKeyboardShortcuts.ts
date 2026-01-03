@@ -12,6 +12,7 @@ export const useKeyboardShortcuts = (params: {
     onFocusInput: () => void;
     onPrev: () => void;
     onNext: () => void;
+    onShowShortcuts?: () => void;
 }) => {
     const {
         drawerIsOpen,
@@ -25,6 +26,7 @@ export const useKeyboardShortcuts = (params: {
         onFocusInput,
         onPrev,
         onNext,
+        onShowShortcuts,
     } = params;
 
     useEffect(() => {
@@ -41,9 +43,18 @@ export const useKeyboardShortcuts = (params: {
                 else if (focusedArtifactIndex !== null) onExitFocus();
             }
 
-            if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+            // Show keyboard shortcuts on Ctrl+K / Cmd+K, Ctrl+/ / Cmd+/, or "?" key
+            if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k' && onShowShortcuts) {
                 e.preventDefault();
-                onFocusInput();
+                onShowShortcuts();
+            }
+            if ((e.ctrlKey || e.metaKey) && e.key === '/' && onShowShortcuts) {
+                e.preventDefault();
+                onShowShortcuts();
+            }
+            if (!isTypingContext && e.key === '?' && onShowShortcuts) {
+                e.preventDefault();
+                onShowShortcuts();
             }
 
             if (
@@ -72,6 +83,7 @@ export const useKeyboardShortcuts = (params: {
         onFocusInput,
         onNext,
         onPrev,
+        onShowShortcuts,
         themeDropdownOpen,
     ]);
 };

@@ -25,9 +25,12 @@ export interface VisualEditDraft {
     color: string;
     backgroundColor: string;
     fontSize: string;
+    fontWeight: string;
     padding: string;
     margin: string;
     borderRadius: string;
+    border: string;
+    opacity: string;
 }
 
 interface VisualSidebarProps {
@@ -217,12 +220,48 @@ export const VisualSidebar: React.FC<VisualSidebarProps> = ({
                                     />
                                 </div>
                                 <div className="property-group">
+                                    <label className="property-label">Font weight</label>
+                                    <select
+                                        className="property-input"
+                                        value={visualEditDraft.fontWeight}
+                                        onChange={(e) => onDraftChange({ fontWeight: e.target.value })}
+                                    >
+                                        <option value="">Default</option>
+                                        <option value="300">Light</option>
+                                        <option value="400">Normal</option>
+                                        <option value="500">Medium</option>
+                                        <option value="600">Semibold</option>
+                                        <option value="700">Bold</option>
+                                    </select>
+                                </div>
+                                <div className="property-group">
                                     <label className="property-label">Radius</label>
                                     <input
                                         className="property-input"
                                         value={visualEditDraft.borderRadius}
                                         onChange={(e) => onDraftChange({ borderRadius: e.target.value })}
                                         placeholder="8px"
+                                    />
+                                </div>
+                                <div className="property-group">
+                                    <label className="property-label">Border</label>
+                                    <input
+                                        className="property-input"
+                                        value={visualEditDraft.border}
+                                        onChange={(e) => onDraftChange({ border: e.target.value })}
+                                        placeholder="1px solid #fff"
+                                    />
+                                </div>
+                                <div className="property-group">
+                                    <label className="property-label">Opacity</label>
+                                    <input
+                                        className="property-input"
+                                        type="range"
+                                        min="0"
+                                        max="1"
+                                        step="0.1"
+                                        value={visualEditDraft.opacity || '1'}
+                                        onChange={(e) => onDraftChange({ opacity: e.target.value })}
                                     />
                                 </div>
                             </div>

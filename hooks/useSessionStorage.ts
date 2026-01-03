@@ -111,6 +111,25 @@ export const useSessionStorage = () => {
         setCurrentSessionIndex(-1);
     }, []);
 
+    const deleteSession = useCallback((sessionId: string) => {
+        setSessions((prev) => {
+            const newSessions = prev.filter((s) => s.id !== sessionId);
+            // Adjust current index if needed
+            const deletedIndex = prev.findIndex((s) => s.id === sessionId);
+            if (deletedIndex !== -1) {
+                if (deletedIndex === currentSessionIndex) {
+                    // If deleting current session, move to previous or next
+                    const newIndex = deletedIndex > 0 ? deletedIndex - 1 : (newSessions.length > 0 ? 0 : -1);
+                    setCurrentSessionIndex(newIndex);
+                } else if (deletedIndex < currentSessionIndex) {
+                    // Shift index down
+                    setCurrentSessionIndex(currentSessionIndex - 1);
+                }
+            }
+            return newSessions;
+        });
+    }, [currentSessionIndex]);
+
     return {
         sessions,
         setSessions,
@@ -118,5 +137,6 @@ export const useSessionStorage = () => {
         setCurrentSessionIndex,
         currentSession,
         clearAllSessions,
+        deleteSession,
     };
 };

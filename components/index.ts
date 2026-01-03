@@ -17,9 +17,11 @@ export { EmptyState } from './EmptyState';
 export { CreditsFooter } from './CreditsFooter';
 export { VisualSidebar } from './VisualSidebar';
 export { default as ImageGeneratorPanel } from './ImageGeneratorPanel';
+export { PromptHistory } from './PromptHistory';
+export { InputOptionsMenu } from './InputOptionsMenu';
 
 // Modals
-export { ApiKeyModal, ErrorModal } from './modals';
+export { ApiKeyModal, ErrorModal, KeyboardShortcutsModal } from './modals';
 
 // Icons
 export * from './Icons';
