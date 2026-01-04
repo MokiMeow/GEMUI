@@ -881,7 +881,12 @@ Selected element: ${visualSelection.outerHTML}`;
         setMode('visual');
         setVisualSelection(null);
         setVisualAiPrompt('');
-        showToast('Click an element to edit');
+        // Show mobile warning if on small screen
+        if (window.innerWidth <= 640) {
+            showToast('Use desktop for better editing experience');
+        } else {
+            showToast('Click an element to edit');
+        }
     };
 
     // Apply quick style chip

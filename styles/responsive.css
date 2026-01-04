@@ -1,5 +1,13 @@
 ﻿/* === Responsive === */
 
+/* Safe area support for notched phones (iPhone X+) */
+:root {
+    --safe-top: env(safe-area-inset-top, 0px);
+    --safe-bottom: env(safe-area-inset-bottom, 0px);
+    --safe-left: env(safe-area-inset-left, 0px);
+    --safe-right: env(safe-area-inset-right, 0px);
+}
+
 /* Tablet breakpoint */
 @media (max-width: 1024px) {
     .artifact-grid {
@@ -73,10 +81,26 @@
     .drawer-content {
         max-width: 380px;
     }
+
+    /* Dropdowns open downward on tablet */
+    .export-dropdown .dropdown-menu,
+    .action-dropdown .dropdown-menu {
+        position: absolute;
+        top: calc(100% + 8px);
+        bottom: auto;
+        right: 0;
+        left: auto;
+        min-width: 220px;
+        max-height: 60vh;
+        overflow-y: auto;
+        transform-origin: top right;
+        border-radius: 12px;
+    }
 }
 
 /* Mobile breakpoint */
 @media (max-width: 640px) {
+    /* Empty state */
     .empty-content h1 {
         font-size: 2.5rem;
     }
@@ -91,9 +115,21 @@
         font-size: 13px;
     }
 
+    /* Bottom bar - full width on mobile */
+    .bottom-bar {
+        bottom: calc(12px + var(--safe-bottom));
+        left: 12px !important;
+        right: 12px;
+        transform: none;
+        max-width: none;
+        width: auto;
+        padding: 0;
+    }
+
     .input-container {
         padding: 6px 8px;
         gap: 6px;
+        border-radius: 20px;
     }
 
     .visual-edit-btn {
@@ -116,9 +152,20 @@
         height: 32px;
     }
 
+    /* Hide tab hint on mobile */
+    .tab-hint {
+        display: none;
+    }
+
+    /* Input placeholder text smaller */
+    .input-placeholder {
+        font-size: 13px;
+    }
+
+    /* Action menu - safe area aware */
     .action-menu {
-        top: 12px;
-        right: 12px;
+        top: calc(12px + var(--safe-top));
+        right: calc(12px + var(--safe-right));
         gap: 4px;
         padding: 4px;
     }
@@ -134,10 +181,18 @@
     }
 
     /* Full-width modals on mobile */
+    .modal-overlay {
+        padding: 12px;
+        padding-top: calc(12px + var(--safe-top));
+        padding-bottom: calc(12px + var(--safe-bottom));
+    }
+
     .modal-content {
         max-width: 100%;
-        margin: 16px;
+        margin: 0;
         border-radius: 16px;
+        max-height: calc(100vh - 24px - var(--safe-top) - var(--safe-bottom));
+        overflow-y: auto;
     }
 
     .modal-body {
@@ -152,24 +207,33 @@
         width: 100%;
     }
 
-    /* Full-width drawers on mobile */
+    /* Share preview modal - centered on mobile */
+    .share-preview-modal {
+        width: calc(100% - 24px);
+        max-width: 320px;
+    }
+
+    /* Full-screen drawers on mobile */
     .drawer-content {
         max-width: 100%;
+        padding-top: var(--safe-top);
+        padding-bottom: var(--safe-bottom);
     }
 
     .drawer-body {
         padding: 16px;
+        padding-bottom: calc(16px + var(--safe-bottom));
     }
 
-    /* Adjust header for mobile */
+    /* Header - safe area aware */
     .header-controls {
-        top: 12px;
-        left: 12px;
+        top: calc(12px + var(--safe-top));
+        left: calc(12px + var(--safe-left));
     }
 
     .header-right {
-        top: 12px;
-        right: 12px;
+        top: calc(12px + var(--safe-top));
+        right: calc(12px + var(--safe-right));
     }
 
     .header-btn {
@@ -179,23 +243,37 @@
         border-radius: 12px;
     }
 
-    /* Hide navigation arrows on mobile - use swipe */
+    /* Hide navigation arrows on mobile */
     .nav-arrow {
         display: none;
     }
 
-    /* Adjust style chips panel */
+    /* Style chips panel - full width */
     .style-chips-panel {
-        top: 60px;
+        top: calc(60px + var(--safe-top));
         right: 12px;
         left: 12px;
         width: auto;
+        max-height: 50vh;
+        overflow-y: auto;
     }
 
     /* Theme dropdown full width */
     .theme-menu {
         width: calc(100vw - 48px);
         max-width: 300px;
+    }
+
+    /* Visual sidebar - full screen overlay on mobile */
+    .visual-sidebar {
+        width: 100%;
+        max-width: 100%;
+        padding-top: var(--safe-top);
+        padding-bottom: var(--safe-bottom);
+    }
+
+    .visual-sidebar .sidebar-body {
+        padding-bottom: calc(16px + var(--safe-bottom));
     }
 
     /* Better touch scrolling */
@@ -208,15 +286,207 @@
 
     /* Focused card adjustments */
     .stage-container.mode-focus .artifact-card.focused {
-        top: 60px;
-        height: calc(100vh - 140px);
+        position: fixed;
+        top: calc(56px + var(--safe-top));
+        left: 8px;
+        right: 8px;
+        width: auto;
+        height: calc(100vh - 130px - var(--safe-top) - var(--safe-bottom));
         border-radius: 12px;
+        transform: none; /* Override desktop translateX */
+        z-index: 110;
+        pointer-events: auto;
+        opacity: 1;
     }
 
     @supports (height: 100dvh) {
         .stage-container.mode-focus .artifact-card.focused {
-            height: calc(100dvh - 140px);
+            height: calc(100dvh - 130px - var(--safe-top) - var(--safe-bottom));
         }
+    }
+
+    /* With sidebar - still full width on mobile, sidebar overlays */
+    .stage-container.mode-focus.with-sidebar .artifact-card.focused {
+        left: 8px;
+        right: 8px;
+        width: auto;
+        transform: none;
+    }
+
+    /* Action menu position in focus mode - mobile */
+    .stage-container.mode-focus .action-menu {
+        position: fixed;
+        top: calc(60px + var(--safe-top));
+        right: calc(12px + var(--safe-right));
+        opacity: 1;
+        transform: translateY(0);
+        pointer-events: auto;
+        z-index: 130;
+    }
+
+    /* Visual sidebar - full screen overlay on mobile */
+    .stage-container.with-sidebar .visual-sidebar {
+        position: fixed;
+        left: 0;
+        top: 0;
+        bottom: 0;
+        width: 100%;
+        max-width: 100%;
+        z-index: 200;
+    }
+
+    /* Unfocus button - tap to go back */
+    .artifact-card.focused::before {
+        content: '';
+        position: absolute;
+        top: 8px;
+        left: 8px;
+        width: 36px;
+        height: 36px;
+        background: rgba(0, 0, 0, 0.6);
+        border-radius: 50%;
+        z-index: 10;
+        pointer-events: none;
+    }
+
+    /* Artifact grid - safe area padding */
+    .artifact-grid {
+        padding-top: calc(70px + var(--safe-top));
+        padding-bottom: calc(140px + var(--safe-bottom));
+        padding-left: calc(12px + var(--safe-left));
+        padding-right: calc(12px + var(--safe-right));
+    }
+
+    /* Credits footer - above bottom bar on mobile */
+    .credits-footer {
+        bottom: calc(75px + var(--safe-bottom));
+        left: 50%;
+        right: auto;
+        transform: translateX(-50%);
+        font-size: 10px;
+        opacity: 0.6;
+    }
+
+    /* Variation suggestions */
+    .variation-suggestions {
+        gap: 10px;
+    }
+
+    .suggestion-card {
+        padding: 14px;
+    }
+
+    /* History items */
+    .history-item {
+        padding: 12px;
+    }
+
+    /* Image generator grid - single column */
+    .image-gen-grid {
+        grid-template-columns: 1fr;
+    }
+
+    .image-gen-card {
+        grid-template-columns: 100px 1fr;
+    }
+
+    /* Dropdowns open downward on mobile */
+    .export-dropdown .dropdown-menu,
+    .action-dropdown .dropdown-menu {
+        position: absolute;
+        top: calc(100% + 8px);
+        bottom: auto;
+        right: 0;
+        left: auto;
+        min-width: 200px;
+        max-width: calc(100vw - 24px);
+        max-height: 50vh;
+        overflow-y: auto;
+        transform-origin: top right;
+        border-radius: 12px;
+    }
+
+    /* Input options dropdown - full width */
+    .input-options-dropdown {
+        position: fixed;
+        bottom: 80px;
+        left: 12px;
+        right: 12px;
+        width: auto;
+    }
+
+    /* Credits footer - above bottom bar on mobile */
+    .credits-footer {
+        position: fixed;
+        bottom: calc(75px + var(--safe-bottom));
+        left: 50%;
+        right: auto;
+        transform: translateX(-50%);
+        font-size: 10px;
+        opacity: 0.6;
+        text-align: center;
+    }
+
+    /* Image generator - better mobile layout */
+    .image-gen-form {
+        padding: 12px;
+    }
+
+    .image-gen-textarea {
+        min-height: 80px;
+    }
+
+    .image-gen-row {
+        grid-template-columns: 1fr 1fr;
+        gap: 8px;
+    }
+
+    .image-gen-field:first-child {
+        grid-column: 1 / -1;
+    }
+
+    .image-gen-btn {
+        width: 100%;
+    }
+
+    .image-gen-actions {
+        flex-direction: column;
+    }
+
+    /* Toast - above bottom bar */
+    .toast {
+        bottom: calc(90px + var(--safe-bottom));
+        max-width: calc(100% - 48px);
+        font-size: 12px;
+        padding: 12px 18px;
+    }
+
+    /* Theme menu - full width on mobile */
+    .theme-menu {
+        position: fixed;
+        bottom: 80px;
+        left: 12px;
+        right: 12px;
+        width: auto;
+        max-width: none;
+        max-height: 50vh;
+        transform-origin: bottom center;
+    }
+
+    /* Keyboard shortcuts modal - scrollable */
+    .shortcuts-content {
+        max-height: 50vh;
+    }
+
+    .shortcut-item {
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 8px;
+    }
+
+    /* API key modal - better input */
+    .api-key-input {
+        font-size: 16px; /* Prevents zoom on iOS */
     }
 
 }
@@ -272,6 +542,8 @@
     /* Remove hover effects that might cause issues on touch */
     .artifact-card:hover {
         transform: none;
+        border-color: var(--border-default);
+        box-shadow: none;
     }
 
     .action-btn:hover {
@@ -286,6 +558,22 @@
 
     .action-btn:active {
         background: rgba(255, 255, 255, 0.1);
+    }
+
+    /* Ensure artifact cards are tappable */
+    .artifact-card {
+        cursor: pointer;
+        -webkit-tap-highlight-color: rgba(255, 255, 255, 0.1);
+    }
+
+    /* Make sure iframe doesn't block taps in grid mode */
+    .artifact-iframe {
+        pointer-events: none;
+    }
+
+    /* But allow interaction in focused mode */
+    .stage-container.mode-focus .artifact-card.focused .artifact-iframe {
+        pointer-events: auto;
     }
 
     /* Larger touch targets */
@@ -309,6 +597,12 @@
         -webkit-user-select: none;
         user-select: none;
         -webkit-tap-highlight-color: transparent;
+    }
+
+    /* Better action menu touch targets */
+    .action-btn {
+        min-width: 44px;
+        min-height: 44px;
     }
 }
 
