@@ -75,9 +75,13 @@ export const useSessionStorage = () => {
 
     // Save sessions to localStorage when they change
     useEffect(() => {
-        if (sessions.length === 0) return;
         const timeout = window.setTimeout(() => {
             try {
+                // If no sessions, clear storage
+                if (sessions.length === 0) {
+                    localStorage.removeItem(STORAGE_KEY);
+                    return;
+                }
                 const trimmedSessions = sessions.slice(-MAX_SAVED_SESSIONS).map((s) => ({
                     ...s,
                     artifacts: s.artifacts.map((a) => ({
@@ -116,16 +120,42 @@ export const useSessionStorage = () => {
             const newSessions = prev.filter((s) => s.id !== sessionId);
             // Adjust current index if needed
             const deletedIndex = prev.findIndex((s) => s.id === sessionId);
+            let newIndex = currentSessionIndex;
             if (deletedIndex !== -1) {
                 if (deletedIndex === currentSessionIndex) {
                     // If deleting current session, move to previous or next
-                    const newIndex = deletedIndex > 0 ? deletedIndex - 1 : (newSessions.length > 0 ? 0 : -1);
+                    newIndex = deletedIndex > 0 ? deletedIndex - 1 : (newSessions.length > 0 ? 0 : -1);
                     setCurrentSessionIndex(newIndex);
                 } else if (deletedIndex < currentSessionIndex) {
                     // Shift index down
-                    setCurrentSessionIndex(currentSessionIndex - 1);
+                    newIndex = currentSessionIndex - 1;
+                    setCurrentSessionIndex(newIndex);
                 }
             }
+
+            // Save immediately to localStorage (don't wait for effect)
+            try {
+                if (newSessions.length === 0) {
+                    localStorage.removeItem(STORAGE_KEY);
+                } else {
+                    const trimmed = newSessions.slice(-MAX_SAVED_SESSIONS).map((s) => ({
+                        ...s,
+                        artifacts: s.artifacts.map((a) => ({
+                            ...a,
+                            html: a.html.length > MAX_SAVED_CHARS_PER_ARTIFACT
+                                ? a.html.slice(0, MAX_SAVED_CHARS_PER_ARTIFACT)
+                                : a.html,
+                        })),
+                    }));
+                    localStorage.setItem(STORAGE_KEY, JSON.stringify({
+                        sessions: trimmed,
+                        currentSessionIndex: Math.min(newIndex, trimmed.length - 1)
+                    }));
+                }
+            } catch (e) {
+                console.warn('Failed to save after delete', e);
+            }
+
             return newSessions;
         });
     }, [currentSessionIndex]);
