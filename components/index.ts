@@ -21,7 +21,7 @@ export { PromptHistory } from './PromptHistory';
 export { InputOptionsMenu } from './InputOptionsMenu';
 
 // Modals
-export { ApiKeyModal, ErrorModal, KeyboardShortcutsModal } from './modals';
+export { ApiKeyModal, ErrorModal, KeyboardShortcutsModal, PrivacyModal } from './modals';
 
 // Icons
 export * from './Icons';

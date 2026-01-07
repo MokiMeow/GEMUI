@@ -103,7 +103,7 @@ const ArtifactCard = React.memo(({
                 <iframe
                     srcDoc={srcDocOverride ?? artifact.html}
                     title={artifact.id}
-                    sandbox="allow-scripts allow-forms allow-modals"
+                    sandbox="allow-scripts allow-forms"
                     referrerPolicy="no-referrer"
                     className="artifact-iframe"
                     style={{

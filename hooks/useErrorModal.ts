@@ -1,5 +1,6 @@
 /**
  * Error modal hook for handling API errors
+ * Provides user-friendly error messages with actionable suggestions
  */
 
 import { useState, useCallback } from 'react';
@@ -43,48 +44,88 @@ export const useErrorModal = () => {
 
             showError({
                 title: 'Rate Limit Reached',
-                message: 'You\'ve exceeded the free tier limit for Gemini API requests. The free tier allows 15-20 requests per minute.',
-                suggestion: 'Wait a minute and try again, or upgrade to a paid plan in Google AI Studio for higher limits.',
+                message: 'The Gemini API rate limit has been exceeded. Free tier allows approximately 15-20 requests per minute.',
+                suggestion: 'Wait for the countdown to complete, then try again. For higher limits, upgrade to a paid plan at aistudio.google.com.',
                 retryIn: retrySeconds,
             });
             return;
         }
 
-        // Invalid API key
+        // Invalid API key (401)
         if (errorStr.includes('401') || errorStr.includes('UNAUTHENTICATED') || (errorStr.includes('invalid') && errorStr.includes('key'))) {
             showError({
                 title: 'Invalid API Key',
-                message: 'Your Gemini API key appears to be invalid or has been revoked.',
-                suggestion: 'Please check your API key or generate a new one from Google AI Studio.',
+                message: 'The provided Gemini API key is invalid, expired, or has been revoked.',
+                suggestion: 'Verify your API key is correct. You can generate a new key at aistudio.google.com/apikey.',
             });
             return;
         }
 
-        // Permission denied
+        // Permission denied (403)
         if (errorStr.includes('403') || errorStr.includes('PERMISSION_DENIED')) {
             showError({
                 title: 'Access Denied',
-                message: 'Your API key doesn\'t have permission to use this model.',
-                suggestion: 'Make sure the Gemini API is enabled in your Google Cloud project.',
+                message: 'Your API key does not have permission to access the Gemini API or the requested model.',
+                suggestion: 'Ensure the Generative Language API is enabled in your Google Cloud project and your API key has the necessary permissions.',
             });
             return;
         }
 
         // Network error
-        if (errorStr.includes('network') || errorStr.includes('fetch') || errorStr.includes('ENOTFOUND')) {
+        if (errorStr.includes('network') || errorStr.includes('fetch') || errorStr.includes('ENOTFOUND') || errorStr.includes('Failed to fetch')) {
             showError({
-                title: 'Connection Error',
-                message: 'Unable to connect to the Gemini API. Please check your internet connection.',
-                suggestion: 'Try again when you have a stable internet connection.',
+                title: 'Connection Failed',
+                message: 'Unable to reach the Gemini API. This could be a network issue or the API may be temporarily unavailable.',
+                suggestion: 'Check your internet connection and try again. If the problem persists, check status.cloud.google.com for service status.',
             });
             return;
         }
 
-        // Generic error
+        // Timeout
+        if (errorStr.includes('timeout') || errorStr.includes('Timeout') || errorStr.includes('DEADLINE_EXCEEDED')) {
+            showError({
+                title: 'Request Timeout',
+                message: 'The API request took too long to respond. The server may be under heavy load.',
+                suggestion: 'Try again with a simpler prompt, or wait a moment and retry.',
+            });
+            return;
+        }
+
+        // Service unavailable / overloaded (503)
+        if (errorStr.includes('503') || errorStr.includes('overloaded') || errorStr.includes('UNAVAILABLE')) {
+            showError({
+                title: 'Service Busy',
+                message: 'The Gemini API is experiencing high demand and is temporarily unavailable.',
+                suggestion: 'Wait a moment and try again. This is usually temporary.',
+            });
+            return;
+        }
+
+        // Model not found or unsupported
+        if (errorStr.includes('404') || errorStr.includes('NOT_FOUND') || errorStr.includes('model')) {
+            showError({
+                title: 'Model Unavailable',
+                message: 'The requested AI model is not available or not found.',
+                suggestion: 'The model may have been deprecated or renamed. Try refreshing the page.',
+            });
+            return;
+        }
+
+        // Content safety / blocked
+        if (errorStr.includes('SAFETY') || errorStr.includes('blocked') || errorStr.includes('harmful')) {
+            showError({
+                title: 'Content Blocked',
+                message: 'The request was blocked by the content safety filter.',
+                suggestion: 'Try rephrasing your prompt to avoid potentially sensitive content.',
+            });
+            return;
+        }
+
+        // Generic error with more context
         showError({
-            title: 'Something Went Wrong',
-            message: 'An error occurred while generating your design.',
-            suggestion: 'Please try again. If the problem persists, check your API key or try a different prompt.',
+            title: 'Generation Failed',
+            message: `An error occurred: ${errorStr.slice(0, 150)}${errorStr.length > 150 ? '...' : ''}`,
+            suggestion: 'Try again. If the problem persists, try a different prompt or check your API key.',
         });
     }, [showError]);
 

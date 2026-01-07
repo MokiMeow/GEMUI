@@ -23,11 +23,12 @@ import {
 } from './constants/index';
 
 // Hooks
-import { useToast, useApiKey, useSessionStorage, useErrorModal, useFocusNavigation, useKeyboardShortcuts, useOutsideClickClose } from './hooks';
+import { useToast, useApiKey, useSessionStorage, useErrorModal, useFocusNavigation, useKeyboardShortcuts, useOutsideClickClose, usePrivacyConsent } from './hooks';
 
 // Utils
 import { generateId } from './utils';
 import { downloadHtml, downloadTextFile, copyToClipboard, downloadBatchAsZip } from './utils/download';
+import { validateOutgoingMessage, validateIncomingMessage, isValidIframeOrigin, sanitizeSelectionPayload, sanitizeExportTreePayload } from './utils/iframeSecurity';
 import { convertToReact, convertToVue, convertToTailwind, convertToShadcn, convertToMUI, convertToChakra, openInCodeSandbox, openInStackBlitz } from './utils/convert';
 import { generateShareUrl, parseSharedDesignFromUrl, clearShareFromUrl } from './utils/share';
 import { formatTokensAsCss, formatTokensAsJson, downloadTokensAsCss, downloadTokensAsJson } from './utils/designSystem';
@@ -51,6 +52,7 @@ import {
     ApiKeyModal,
     ErrorModal,
     KeyboardShortcutsModal,
+    PrivacyModal,
     ThinkingIcon,
     ArrowLeftIcon,
     ArrowRightIcon,
@@ -100,17 +102,26 @@ export default function App() {
     const {
         apiKey,
         hasKey: hasApiKey,
+        rememberMe: apiKeyRememberMe,
+        isValidating: isValidatingApiKey,
+        validationError: apiKeyValidationError,
         showModal: showApiKeyModal,
         inputValue: apiKeyInput,
+        inputRememberMe: apiKeyInputRememberMe,
         setInputValue: setApiKeyInput,
+        setInputRememberMe: setApiKeyInputRememberMe,
         saveKey: saveApiKey,
         clearKey: clearApiKey,
+        wipeAllData,
         openModal: openApiKeyModal,
         closeModal: closeApiKeyModal,
     } = useApiKey();
 
     // Error modal
     const { errorModal, hideError, handleApiError } = useErrorModal();
+
+    // Privacy consent (first-visit)
+    const { showModal: showPrivacyModal, acceptConsent } = usePrivacyConsent();
 
     // UI State
     const [focusedArtifactIndex, setFocusedArtifactIndex] = useState<number | null>(null);
@@ -201,6 +212,7 @@ export default function App() {
 
     // Refs
     const activeGenerationIdRef = useRef<string | null>(null);
+    const abortControllerRef = useRef<AbortController | null>(null);
     const historyRef = useRef(new Map<string, { past: string[]; future: string[] }>());
     const inputRef = useRef<HTMLInputElement>(null);
     const gridScrollRef = useRef<HTMLDivElement>(null);
@@ -268,11 +280,17 @@ export default function App() {
         }
     }, [focusedArtifactIndex]);
 
-    // PostMessage handler for visual selection
+    // PostMessage handler for visual selection (with security validation)
     const postToFocusedIframe = useCallback((message: any) => {
         try {
+            // Validate message structure before sending
+            if (!validateOutgoingMessage(message)) {
+                console.warn('[FlashUI] Invalid outgoing message blocked:', message?.type);
+                return false;
+            }
             const iframe = document.querySelector<HTMLIFrameElement>('.artifact-card.focused iframe.artifact-iframe');
             if (!iframe?.contentWindow) return false;
+            // Use '*' for srcdoc iframes (they have null origin)
             iframe.contentWindow.postMessage(message, '*');
             return true;
         } catch (e) {
@@ -283,43 +301,50 @@ export default function App() {
     // Track ready iframes
     const readyIframesRef = useRef<Set<string>>(new Set());
 
-    // Visual selection listener
+    // Visual selection listener (with security validation)
     useEffect(() => {
         const onMessage = (e: MessageEvent) => {
+            // Validate origin - srcdoc iframes report 'null' as origin
+            if (!isValidIframeOrigin(e.origin)) {
+                return; // Silently ignore messages from unexpected origins
+            }
+
+            const data = e.data as any;
+
+            // Validate message structure
+            if (!validateIncomingMessage(data)) {
+                return;
+            }
+
             // Handle iframe ready signal
-            if (e.data?.type === 'flashui:ready' && e.data?.artifactId) {
-                readyIframesRef.current.add(e.data.artifactId);
+            if (data.type === 'flashui:ready') {
+                readyIframesRef.current.add(data.artifactId);
                 // Send current X-ray state to newly ready iframe
-                if (visualEditsEnabled && focusedArtifact?.id === e.data.artifactId) {
-                    postToFocusedIframe({ type: 'flashui:set-xray', artifactId: e.data.artifactId, enabled: visualXrayEnabled });
+                if (visualEditsEnabled && focusedArtifact?.id === data.artifactId) {
+                    postToFocusedIframe({ type: 'flashui:set-xray', artifactId: data.artifactId, enabled: visualXrayEnabled });
                 }
             }
-            const data = e.data as any;
-            if (!data || typeof data !== 'object') return;
+
             if (data.type === 'flashui:select') {
-                const selection = data as VisualSelection & { type: string };
-                setVisualSelection({
-                    artifactId: selection.artifactId,
-                    flashId: selection.flashId || '',
-                    tagName: selection.tagName || '',
-                    outerHTML: selection.outerHTML || '',
-                    textContent: selection.textContent || '',
-                    hasElementChildren: Boolean(selection.hasElementChildren),
-                    computed: selection.computed || {},
-                    box: selection.box,
-                });
+                // Sanitize and limit payload sizes
+                const sanitized = sanitizeSelectionPayload(data);
+                if (sanitized) {
+                    setVisualSelection(sanitized);
+                }
             }
+
             if (data.type === 'flashui:export-tree-result') {
                 if (!pendingFigmaExport) return;
                 setPendingFigmaExport(false);
-                const nodes = Array.isArray(data.nodes) ? data.nodes : [];
+                // Sanitize and limit node count
+                const nodes = sanitizeExportTreePayload(data);
                 downloadTextFile('flashui-figma.json', JSON.stringify({ nodes }, null, 2), 'application/json;charset=utf-8');
                 showToast('Downloaded Figma JSON');
             }
         };
         window.addEventListener('message', onMessage);
         return () => window.removeEventListener('message', onMessage);
-    }, [pendingFigmaExport, showToast]);
+    }, [pendingFigmaExport, showToast, visualEditsEnabled, focusedArtifact?.id, visualXrayEnabled, postToFocusedIframe]);
 
     // Update visual edit draft when selection changes
     useEffect(() => {
@@ -482,6 +507,10 @@ export default function App() {
         const sessionId = generateId();
         activeGenerationIdRef.current = sessionId;
 
+        // Create AbortController for this generation
+        abortControllerRef.current = new AbortController();
+        const abortSignal = abortControllerRef.current.signal;
+
         const placeholderArtifacts: Artifact[] = Array(3).fill(null).map((_, i) => ({
             id: `${sessionId}_${i}`,
             styleName: 'Designing...',
@@ -591,7 +620,8 @@ Return ONLY RAW HTML. No markdown fences.
                     let accumulatedHtml = '';
                     let lastUiUpdate = 0;
                     for await (const chunk of responseStream) {
-                        if (activeGenerationIdRef.current !== sessionId) return;
+                        // Check both abort signal and generation ID
+                        if (abortSignal.aborted || activeGenerationIdRef.current !== sessionId) return;
                         const text = chunk.text;
                         if (typeof text === 'string') {
                             accumulatedHtml += text;
@@ -659,6 +689,7 @@ Return ONLY RAW HTML. No markdown fences.
         } finally {
             if (activeGenerationIdRef.current === sessionId) {
                 activeGenerationIdRef.current = null;
+                abortControllerRef.current = null;
                 setIsLoading(false);
             }
             setTimeout(() => inputRef.current?.focus(), 100);
@@ -666,6 +697,12 @@ Return ONLY RAW HTML. No markdown fences.
     }, [inputValue, isLoading, apiKey, sessions.length, referenceImages, selectedTheme, openApiKeyModal, handleApiError, setSessions, setCurrentSessionIndex]);
 
     const stopGeneration = () => {
+        // Abort the controller first to stop network requests
+        if (abortControllerRef.current) {
+            abortControllerRef.current.abort();
+            abortControllerRef.current = null;
+        }
+
         const generationId = activeGenerationIdRef.current;
         activeGenerationIdRef.current = null;
         setIsLoading(false);
@@ -1110,13 +1147,20 @@ ${artifact.html}`;
                 onOpenApiKeyModal={() => openApiKeyModal()}
             />
 
+            <PrivacyModal
+                isOpen={showPrivacyModal}
+                onAccept={acceptConsent}
+            />
+
             <ApiKeyModal
                 isOpen={showApiKeyModal}
                 onClose={closeApiKeyModal}
                 inputValue={apiKeyInput}
                 onInputChange={setApiKeyInput}
-                onSave={() => {
-                    if (saveApiKey(apiKeyInput)) {
+                rememberMe={apiKeyInputRememberMe}
+                onRememberMeChange={setApiKeyInputRememberMe}
+                onSave={async () => {
+                    if (await saveApiKey(apiKeyInput, apiKeyInputRememberMe)) {
                         showToast('API key saved');
                     }
                 }}
@@ -1124,7 +1168,14 @@ ${artifact.html}`;
                     clearApiKey();
                     showToast('API key removed');
                 }}
+                onWipeAll={() => {
+                    wipeAllData();
+                    showToast('All data cleared');
+                    window.location.reload();
+                }}
                 hasExistingKey={hasApiKey}
+                isValidating={isValidatingApiKey}
+                validationError={apiKeyValidationError}
             />
 
             <ErrorModal

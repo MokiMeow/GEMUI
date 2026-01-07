@@ -10,3 +10,4 @@ export * from './useFocusNavigation';
 export * from './useKeyboardShortcuts';
 export * from './useOutsideClickClose';
 export * from './useVisualEditor';
+export * from './usePrivacyConsent';
