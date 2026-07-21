@@ -9,7 +9,6 @@ import {
     setTextById,
     setUserStyles,
     deleteById,
-    replaceOuterHtmlById,
     ensureStableIdsAndUserStyle,
     buildLayers,
     LayerNode,
@@ -73,10 +72,21 @@ export const useVisualEditor = ({
 
     // History for undo/redo
     const historyRef = useRef<Map<string, HistoryEntry>>(new Map());
+    const [historyAvailability, setHistoryAvailability] = useState<Record<string, { canUndo: boolean; canRedo: boolean }>>({});
 
     const focusedArtifact = currentSession && focusedArtifactIndex !== null
         ? currentSession.artifacts[focusedArtifactIndex]
         : null;
+
+    const updateHistoryAvailability = useCallback((artifactId: string, entry: HistoryEntry) => {
+        setHistoryAvailability((previous) => ({
+            ...previous,
+            [artifactId]: {
+                canUndo: entry.past.length > 0,
+                canRedo: entry.future.length > 0,
+            },
+        }));
+    }, []);
 
     // Push current state to history before making changes
     const pushHistory = useCallback((artifactId: string, html: string) => {
@@ -85,7 +95,8 @@ export const useVisualEditor = ({
         if (entry.past.length > 25) entry.past.shift();
         entry.future = [];
         historyRef.current.set(artifactId, entry);
-    }, []);
+        updateHistoryAvailability(artifactId, entry);
+    }, [updateHistoryAvailability]);
 
     // Apply new HTML to an artifact
     const applyArtifactHtml = useCallback((artifactId: string, nextHtml: string) => {
@@ -103,8 +114,9 @@ export const useVisualEditor = ({
     }, [currentSession, pushHistory, setSessions]);
 
     // Undo/Redo state
-    const canUndo = focusedArtifact ? (historyRef.current.get(focusedArtifact.id)?.past.length || 0) > 0 : false;
-    const canRedo = focusedArtifact ? (historyRef.current.get(focusedArtifact.id)?.future.length || 0) > 0 : false;
+    const focusedHistory = focusedArtifact ? historyAvailability[focusedArtifact.id] : undefined;
+    const canUndo = focusedHistory?.canUndo ?? false;
+    const canRedo = focusedHistory?.canRedo ?? false;
 
     const undoVisual = useCallback(() => {
         if (!focusedArtifact || !currentSession) return;
@@ -113,6 +125,7 @@ export const useVisualEditor = ({
         const prevHtml = entry.past.pop() as string;
         entry.future.push(focusedArtifact.html);
         historyRef.current.set(focusedArtifact.id, entry);
+        updateHistoryAvailability(focusedArtifact.id, entry);
         setSessions((prev) =>
             prev.map((s) =>
                 s.id === currentSession.id
@@ -120,7 +133,7 @@ export const useVisualEditor = ({
                     : s
             )
         );
-    }, [focusedArtifact, currentSession, setSessions]);
+    }, [focusedArtifact, currentSession, setSessions, updateHistoryAvailability]);
 
     const redoVisual = useCallback(() => {
         if (!focusedArtifact || !currentSession) return;
@@ -129,6 +142,7 @@ export const useVisualEditor = ({
         const nextHtml = entry.future.pop() as string;
         entry.past.push(focusedArtifact.html);
         historyRef.current.set(focusedArtifact.id, entry);
+        updateHistoryAvailability(focusedArtifact.id, entry);
         setSessions((prev) =>
             prev.map((s) =>
                 s.id === currentSession.id
@@ -136,7 +150,7 @@ export const useVisualEditor = ({
                     : s
             )
         );
-    }, [focusedArtifact, currentSession, setSessions]);
+    }, [focusedArtifact, currentSession, setSessions, updateHistoryAvailability]);
 
     // Delete selected element
     const deleteSelected = useCallback(() => {

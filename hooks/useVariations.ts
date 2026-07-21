@@ -6,7 +6,8 @@
  */
 
 import { useState, useCallback } from 'react';
-import { GoogleGenAI } from '@google/genai';
+import type { Dispatch, SetStateAction } from 'react';
+import { createGenAI } from '../utils/genai';
 import { ComponentVariation, VariationSuggestion, Session } from '../types';
 
 interface UseVariationsProps {
@@ -20,9 +21,9 @@ interface UseVariationsProps {
 
 interface UseVariationsReturn {
     componentVariations: ComponentVariation[];
-    setComponentVariations: React.Dispatch<React.SetStateAction<ComponentVariation[]>>;
+    setComponentVariations: Dispatch<SetStateAction<ComponentVariation[]>>;
     variationSuggestions: VariationSuggestion[];
-    setVariationSuggestions: React.Dispatch<React.SetStateAction<VariationSuggestion[]>>;
+    setVariationSuggestions: Dispatch<SetStateAction<VariationSuggestion[]>>;
     buildingVariation: string | null;
     isLoadingVariations: boolean;
     handleGenerateVariations: () => Promise<void>;
@@ -58,7 +59,7 @@ export const useVariations = ({
         onOpenDrawer?.();
 
         try {
-            const ai = new GoogleGenAI({ apiKey });
+            const ai = await createGenAI(apiKey);
 
             const prompt = `
 You are a master UI/UX designer. Suggest 4 RADICAL CONCEPTUAL VARIATIONS for: "${currentSession.prompt}".
@@ -108,7 +109,7 @@ Return ONLY a raw JSON array: [{ "name": "Style Name", "description": "Brief vis
         setIsLoadingVariations(true);
 
         try {
-            const ai = new GoogleGenAI({ apiKey });
+            const ai = await createGenAI(apiKey);
 
             const prompt = `
 You are Flash UI. Create a stunning, high-fidelity UI component for: "${currentSession.prompt}".

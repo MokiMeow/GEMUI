@@ -4,8 +4,8 @@ This is a minimal Figma plugin that imports a JSON export from Flash UI and crea
 
 ## Build
 
-1. Install TypeScript tooling (repo already uses TypeScript):
-   - `npm install`
+1. Install the repository toolchain:
+   - `npm ci`
 2. Compile plugin:
    - `npx tsc --pretty false --project figma-plugin/tsconfig.json`
 3. In Figma: Plugins → Development → Import plugin from manifest… → select `figma-plugin/manifest.json`

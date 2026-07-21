@@ -32,7 +32,7 @@ export const useFocusNavigation = (params: {
         } else {
             if (currentSessionIndex > 0) setCurrentSessionIndex(currentSessionIndex - 1);
         }
-    }, [currentSessionIndex, focusedArtifactIndex, sessions.length, setCurrentSessionIndex, setFocusedArtifactIndex]);
+    }, [currentSessionIndex, focusedArtifactIndex, setCurrentSessionIndex, setFocusedArtifactIndex]);
 
     const { canGoBack, canGoForward } = useMemo(() => {
         let back = false;

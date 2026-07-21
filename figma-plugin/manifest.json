@@ -2,7 +2,7 @@
   "name": "Flash UI Importer",
   "id": "flash-ui-importer",
   "api": "1.0.0",
-  "main": "code.js",
+  "main": "build/code.js",
   "editorType": ["figma"]
 }
 

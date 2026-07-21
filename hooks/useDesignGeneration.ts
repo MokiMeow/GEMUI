@@ -4,9 +4,9 @@
  */
 
 import React, { useCallback, useRef } from 'react';
-import { GoogleGenAI } from '@google/genai';
 import { Artifact, Session } from '../types';
 import { generateId } from '../utils';
+import { createGenAI } from '../utils/genai';
 import { ThemePreset } from '../constants/themes';
 
 interface ReferenceImage {
@@ -100,7 +100,7 @@ export const useDesignGeneration = (
         setIsNewDesignMode(false);
 
         try {
-            const ai = new GoogleGenAI({ apiKey });
+            const ai = await createGenAI(apiKey);
 
             const themeInstruction = selectedTheme.id !== 'default'
                 ? `Use the "${selectedTheme.name}" color theme with these colors: ${selectedTheme.colors.join(', ')}. ${selectedTheme.description}.`
@@ -127,7 +127,11 @@ Return ONLY a raw JSON array of 3 creative names (e.g. ["Tactile Risograph Press
             const styleText = styleResponse.text || '[]';
             const jsonMatch = styleText.match(/\[[\s\S]*\]/);
             if (jsonMatch) {
-                try { generatedStyles = JSON.parse(jsonMatch[0]); } catch (e) {}
+                try {
+                    generatedStyles = JSON.parse(jsonMatch[0]);
+                } catch {
+                    // The fallback directions below keep generation usable.
+                }
             }
             if (!generatedStyles || generatedStyles.length < 3) {
                 generatedStyles = ["Primary Pigment Gridwork", "Tactile Risograph Layering", "Kinetic Silhouette Balance"];

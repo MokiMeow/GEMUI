@@ -1,20 +1,35 @@
-<div align="center">
-<img width="1200" height="475" alt="GHBanner" src="https://github.com/user-attachments/assets/0aa67016-6eaf-458a-adb2-6e31a0763ed6" />
-</div>
+# Flash UI
 
-# Run and deploy your AI Studio app
+Flash UI is a browser-based design playground that uses Gemini to generate three
+UI directions, compare variations, edit the result visually, and export code or
+Figma-ready JSON. Generated previews run in sandboxed iframes.
 
-This contains everything you need to run your app locally.
+## Local development
 
-View your app in AI Studio: https://ai.studio/apps/bundled/flash_ui
+Requirements: Node.js 24 and npm 11.16.
 
-## Run Locally
+```bash
+npm ci
+npm run dev
+```
 
-**Prerequisites:**  Node.js
+Open `http://localhost:3000` and add a Gemini API key through the in-app key
+dialog. The key is not read from build-time environment variables or bundled
+into the deployed JavaScript. By default it is kept in browser session storage;
+persistent storage is only used when **Remember me** is selected.
 
+## Verification
 
-1. Install dependencies:
-   `npm install`
-2. Set the `GEMINI_API_KEY` in [.env.local](.env.local) to your Gemini API key
-3. Run the app:
-   `npm run dev`
+```bash
+npm run check
+npm audit
+```
+
+`npm run check` runs strict linting, application and Figma-plugin type checks,
+unit tests, and the production build.
+
+## Figma importer
+
+The companion importer lives in `figma-plugin/`. Build it with the repository
+type-check command, then import `figma-plugin/manifest.json` from Figma's plugin
+development menu. See [figma-plugin/README.md](figma-plugin/README.md) for usage.

@@ -21,8 +21,9 @@ export const ErrorModal: React.FC<ErrorModalProps> = ({
     const [countdown, setCountdown] = useState<number | null>(null);
 
     useEffect(() => {
-        if (state.retryIn && state.show) {
-            setCountdown(state.retryIn);
+        const retryIn = state.retryIn;
+        if (retryIn && state.show) {
+            const startTimer = window.setTimeout(() => setCountdown(retryIn), 0);
             const interval = setInterval(() => {
                 setCountdown(prev => {
                     if (prev === null || prev <= 1) {
@@ -32,9 +33,13 @@ export const ErrorModal: React.FC<ErrorModalProps> = ({
                     return prev - 1;
                 });
             }, 1000);
-            return () => clearInterval(interval);
+            return () => {
+                window.clearTimeout(startTimer);
+                clearInterval(interval);
+            };
         }
-        return undefined;
+        const resetTimer = window.setTimeout(() => setCountdown(null), 0);
+        return () => window.clearTimeout(resetTimer);
     }, [state.retryIn, state.show]);
 
     if (!state.show) return null;

@@ -273,8 +273,8 @@ export const patchHtmlAtBodyPath = (
   let current: Element | null = doc.body;
   for (const idx of path) {
     if (!current) return null;
-    const next = (current as HTMLElement).children?.item(idx) || null;
-    current = next;
+    const nextElement: Element | null = current.children.item(idx);
+    current = nextElement;
   }
   if (!(current instanceof HTMLElement)) return null;
   patch(current);
