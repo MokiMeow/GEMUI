@@ -4,7 +4,7 @@
  * Created by Mohith | Original concept by Ammaar
  */
 
-import { GoogleGenAI } from '@google/genai';
+import { createGenAI } from './utils/genai';
 import React, { useState, useCallback, useEffect, useRef } from 'react';
 import type { GeneratedImage, ImageGenAspectRatio, ImageGenModel, ImageGenResolution } from './components/ImageGeneratorPanel';
 
@@ -17,7 +17,6 @@ import { VisualSelection } from './visualEditor';
 import {
     THEME_PRESETS,
     ThemePreset,
-    STYLE_CHIPS,
     StyleChip,
     INITIAL_PLACEHOLDERS,
 } from './constants/index';
@@ -42,7 +41,6 @@ import {
     Header,
     ActionMenu,
     StyleChipsPanel,
-    ThemeDropdown,
     Toast,
     EmptyState,
     CreditsFooter,
@@ -61,19 +59,16 @@ import {
     EditIcon,
     StarIcon,
     DownloadIcon,
-    CodeIcon,
 } from './components';
 
 // Utilities
 import { injectVisualEditor } from './visualEditor';
 import {
-    buildLayers,
     ensureStableIdsAndUserStyle,
     setTextById,
     setUserStyles,
     deleteById,
     replaceOuterHtmlById,
-    LayerNode,
 } from './flashHtml';
 
 // Icons for input bar
@@ -102,7 +97,6 @@ export default function App() {
     const {
         apiKey,
         hasKey: hasApiKey,
-        rememberMe: apiKeyRememberMe,
         isValidating: isValidatingApiKey,
         validationError: apiKeyValidationError,
         showModal: showApiKeyModal,
@@ -147,7 +141,7 @@ export default function App() {
     const [isLoading, setIsLoading] = useState<boolean>(false);
     const lastPromptRef = useRef<string>('');
     const [placeholderIndex, setPlaceholderIndex] = useState(0);
-    const [placeholders, setPlaceholders] = useState<string[]>(INITIAL_PLACEHOLDERS);
+    const placeholders = INITIAL_PLACEHOLDERS;
     const [mode, setMode] = useState<'chat' | 'visual'>('chat');
     const [isNewDesignMode, setIsNewDesignMode] = useState<boolean>(false);
 
@@ -172,7 +166,6 @@ export default function App() {
     const [visualSelection, setVisualSelection] = useState<VisualSelection | null>(null);
     const [visualAiPrompt, setVisualAiPrompt] = useState<string>('');
     const [visualXrayEnabled, setVisualXrayEnabled] = useState<boolean>(false);
-    const [visualLayers, setVisualLayers] = useState<LayerNode[]>([]);
     const [visualEditDraft, setVisualEditDraft] = useState({
         textContent: '',
         color: '',
@@ -293,7 +286,7 @@ export default function App() {
             // Use '*' for srcdoc iframes (they have null origin)
             iframe.contentWindow.postMessage(message, '*');
             return true;
-        } catch (e) {
+        } catch {
             return false;
         }
     }, []);
@@ -363,12 +356,6 @@ export default function App() {
         });
     }, [visualSelection]);
 
-    // Build layers when in visual mode
-    useEffect(() => {
-        if (!visualEditsEnabled || !focusedArtifact) return;
-        setVisualLayers(buildLayers(focusedArtifact.html));
-    }, [visualEditsEnabled, focusedArtifact?.id, focusedArtifact?.html]);
-
     // Send X-ray toggle to iframe
     useEffect(() => {
         if (!visualEditsEnabled || !focusedArtifact) return;
@@ -377,7 +364,7 @@ export default function App() {
             postToFocusedIframe({ type: 'flashui:set-xray', artifactId: focusedArtifact.id, enabled: visualXrayEnabled });
         }, 50);
         return () => clearTimeout(timer);
-    }, [visualEditsEnabled, focusedArtifact?.id, visualXrayEnabled, postToFocusedIframe]);
+    }, [visualEditsEnabled, focusedArtifact, visualXrayEnabled, postToFocusedIframe]);
 
     // Clear visual state when exiting visual mode
     useEffect(() => {
@@ -386,9 +373,8 @@ export default function App() {
                 postToFocusedIframe({ type: 'flashui:clear-selection', artifactId: visualSelection.artifactId });
             }
             setVisualSelection(null);
-            setVisualLayers([]);
         }
-    }, [mode, visualSelection?.artifactId, postToFocusedIframe]);
+    }, [mode, visualSelection, postToFocusedIframe]);
 
     const { nextItem, prevItem, canGoBack, canGoForward } = useFocusNavigation({
         hasStarted,
@@ -473,7 +459,7 @@ export default function App() {
             const item = { id: generateId(), dataUrl, mimeType, base64, name: file.name || 'reference' };
             setReferenceImages((prev) => [...prev, item].slice(0, 5));
             showToast('Reference added');
-        } catch (e) {
+        } catch {
             showToast('Failed to process image');
         }
     };
@@ -532,7 +518,7 @@ export default function App() {
         setIsNewDesignMode(false);
 
         try {
-            const ai = new GoogleGenAI({ apiKey });
+            const ai = await createGenAI(apiKey);
 
             const themeInstruction = selectedTheme.id !== 'default'
                 ? `Use the "${selectedTheme.name}" color theme with these colors: ${selectedTheme.colors.join(', ')}. ${selectedTheme.description}.`
@@ -564,7 +550,11 @@ Return ONLY a raw JSON array of 3 creative names (e.g. ["Tactile Risograph Press
             const styleText = styleResponse.text || '[]';
             const jsonMatch = styleText.match(/\[[\s\S]*\]/);
             if (jsonMatch) {
-                try { generatedStyles = JSON.parse(jsonMatch[0]); } catch (e) {}
+                try {
+                    generatedStyles = JSON.parse(jsonMatch[0]);
+                } catch {
+                    // The fallback directions below keep generation usable.
+                }
             }
             if (!generatedStyles || generatedStyles.length < 3) {
                 generatedStyles = ["Primary Pigment Gridwork", "Tactile Risograph Layering", "Kinetic Silhouette Balance"];
@@ -839,7 +829,7 @@ Return ONLY RAW HTML. No markdown fences.
         }
         setIsLoading(true);
         try {
-            const ai = new GoogleGenAI({ apiKey });
+            const ai = await createGenAI(apiKey);
 
             const prompt = `You are Flash UI. The user selected a specific element and wants to edit ONLY that element.
 Return ONLY raw JSON: { "ops": [ ... ] }
@@ -936,7 +926,7 @@ Selected element: ${visualSelection.outerHTML}`;
         }
         setIsLoading(true);
         try {
-            const ai = new GoogleGenAI({ apiKey });
+            const ai = await createGenAI(apiKey);
 
             const prompt = `You are Flash UI. Take this existing HTML and ${chip.prompt}.
 Keep the same overall structure but apply the style transformation.
@@ -1035,7 +1025,7 @@ ${artifact.html}`;
         setImageGenError(null);
         setIsImageLoading(true);
         try {
-            const ai = new GoogleGenAI({ apiKey });
+            const ai = await createGenAI(apiKey);
 
             const config: any = {
                 responseModalities: ['TEXT', 'IMAGE'],

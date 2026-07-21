@@ -12,7 +12,8 @@ export const useSessionStorage = () => {
 
     // Load sessions from localStorage on mount
     useEffect(() => {
-        try {
+        const loadTimer = window.setTimeout(() => {
+          try {
             let raw = localStorage.getItem(STORAGE_KEY);
 
             // Migration: older/newer builds may have written to namespaced keys.
@@ -68,9 +69,11 @@ export const useSessionStorage = () => {
                         : Math.min(Math.max(idx, 0), normalized.length - 1)
                 );
             }
-        } catch (e) {
-            console.warn('Failed to load saved sessions', e);
-        }
+          } catch (error) {
+              console.warn('Failed to load saved sessions', error);
+          }
+        }, 0);
+        return () => window.clearTimeout(loadTimer);
     }, []);
 
     // Save sessions to localStorage when they change

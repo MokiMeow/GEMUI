@@ -532,9 +532,10 @@ export const cssToTailwindClass = (property: string, value: string): string | nu
             return `shadow-[${val.replace(/\s+/g, '_')}]`;
 
         // Opacity
-        case 'opacity':
+        case 'opacity': {
             const opacity = Math.round(parseFloat(val) * 100);
             return `opacity-${opacity}`;
+        }
 
         // Overflow
         case 'overflow':

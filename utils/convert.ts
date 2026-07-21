@@ -17,7 +17,7 @@ const getCodeSandboxParameters = (payload: any): string => {
  */
 export const convertToReact = (html: string): string => {
     const componentName = 'GeneratedComponent';
-    let jsx = html
+    const jsx = html
         .replace(/class=/g, 'className=')
         .replace(/for=/g, 'htmlFor=')
         .replace(/<!--[\s\S]*?-->/g, '')
@@ -276,7 +276,6 @@ export const convertToMUI = (html: string): string => {
     const processElement = (el: Element): string => {
         const tagName = el.tagName.toLowerCase();
         const styleAttr = el.getAttribute('style') || '';
-        const classAttr = el.getAttribute('class') || '';
         const styles = parseInlineStyle(styleAttr);
 
         // Convert styles to sx prop format
