@@ -6,6 +6,11 @@
 import { compressToEncodedURIComponent, decompressFromEncodedURIComponent } from 'lz-string';
 
 const SHARE_VERSION = 1;
+const MAX_ENCODED_SHARE_LENGTH = 30_000;
+const MAX_DECOMPRESSED_SHARE_LENGTH = 300_000;
+const MAX_HTML_LENGTH = 250_000;
+const MAX_PROMPT_LENGTH = 20_000;
+const MAX_STYLE_NAME_LENGTH = 200;
 
 export interface ShareData {
     prompt: string;
@@ -48,16 +53,38 @@ export const encodeShareData = (data: Omit<ShareData, 'version'>): string => {
  */
 export const decodeShareData = (encoded: string): ShareData | null => {
     try {
+        if (!encoded || encoded.length > MAX_ENCODED_SHARE_LENGTH) return null;
         const json = decompressFromEncodedURIComponent(encoded);
-        if (!json) return null;
+        if (!json || json.length > MAX_DECOMPRESSED_SHARE_LENGTH) return null;
         const raw = JSON.parse(json);
+        if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+
+        const html = raw.html ?? raw.h;
+        const prompt = raw.prompt ?? raw.p;
+        const styleName = raw.styleName ?? raw.s ?? '';
+        const version = raw.version ?? raw.v ?? SHARE_VERSION;
+
+        if (
+            typeof html !== 'string' ||
+            typeof prompt !== 'string' ||
+            typeof styleName !== 'string' ||
+            typeof version !== 'number' ||
+            version !== SHARE_VERSION ||
+            !html ||
+            !prompt ||
+            html.length > MAX_HTML_LENGTH ||
+            prompt.length > MAX_PROMPT_LENGTH ||
+            styleName.length > MAX_STYLE_NAME_LENGTH
+        ) {
+            return null;
+        }
+
         const data: ShareData = {
-            html: raw.html || raw.h || '',
-            prompt: raw.prompt || raw.p || '',
-            styleName: raw.styleName || raw.s || '',
-            version: raw.version || raw.v || 1
+            html,
+            prompt,
+            styleName,
+            version,
         };
-        if (!data.html || !data.prompt) return null;
         return data;
     } catch {
         return null;

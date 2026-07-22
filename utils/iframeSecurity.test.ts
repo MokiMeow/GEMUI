@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   isValidIframeOrigin,
+  isValidIframeMessageSource,
   sanitizeExportTreePayload,
   sanitizeSelectionPayload,
   validateIncomingMessage,
@@ -21,6 +22,19 @@ describe('iframe message validation', () => {
   it('only accepts the opaque origin used by sandboxed srcdoc frames', () => {
     expect(isValidIframeOrigin('null')).toBe(true);
     expect(isValidIframeOrigin('https://example.com')).toBe(false);
+  });
+
+  it('binds messages to the iframe that owns the claimed artifact ID', () => {
+    const artifactOne = {} as Window;
+    const artifactTwo = {} as Window;
+    const frames = [
+      { title: 'artifact-1', contentWindow: artifactOne },
+      { title: 'artifact-2', contentWindow: artifactTwo },
+    ];
+
+    expect(isValidIframeMessageSource(artifactOne, 'artifact-1', frames)).toBe(true);
+    expect(isValidIframeMessageSource(artifactOne, 'artifact-2', frames)).toBe(false);
+    expect(isValidIframeMessageSource(null, 'artifact-1', frames)).toBe(false);
   });
 });
 

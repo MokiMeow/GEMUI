@@ -27,7 +27,7 @@ import { useToast, useApiKey, useSessionStorage, useErrorModal, useFocusNavigati
 // Utils
 import { generateId } from './utils';
 import { downloadHtml, downloadTextFile, copyToClipboard, downloadBatchAsZip } from './utils/download';
-import { validateOutgoingMessage, validateIncomingMessage, isValidIframeOrigin, sanitizeSelectionPayload, sanitizeExportTreePayload } from './utils/iframeSecurity';
+import { validateOutgoingMessage, validateIncomingMessage, isValidIframeMessageSource, isValidIframeOrigin, sanitizeSelectionPayload, sanitizeExportTreePayload } from './utils/iframeSecurity';
 import { convertToReact, convertToVue, convertToTailwind, convertToShadcn, convertToMUI, convertToChakra, openInCodeSandbox, openInStackBlitz } from './utils/convert';
 import { generateShareUrl, parseSharedDesignFromUrl, clearShareFromUrl } from './utils/share';
 import { formatTokensAsCss, formatTokensAsJson, downloadTokensAsCss, downloadTokensAsJson } from './utils/designSystem';
@@ -309,6 +309,11 @@ export default function App() {
                 return;
             }
 
+            const artifactFrames = document.querySelectorAll<HTMLIFrameElement>('iframe.artifact-iframe');
+            if (!isValidIframeMessageSource(e.source, data.artifactId, artifactFrames)) {
+                return;
+            }
+
             // Handle iframe ready signal
             if (data.type === 'flashui:ready') {
                 readyIframesRef.current.add(data.artifactId);
@@ -319,6 +324,7 @@ export default function App() {
             }
 
             if (data.type === 'flashui:select') {
+                if (data.artifactId !== focusedArtifact?.id) return;
                 // Sanitize and limit payload sizes
                 const sanitized = sanitizeSelectionPayload(data);
                 if (sanitized) {
@@ -327,7 +333,7 @@ export default function App() {
             }
 
             if (data.type === 'flashui:export-tree-result') {
-                if (!pendingFigmaExport) return;
+                if (!pendingFigmaExport || data.artifactId !== focusedArtifact?.id) return;
                 setPendingFigmaExport(false);
                 // Sanitize and limit node count
                 const nodes = sanitizeExportTreePayload(data);

@@ -21,4 +21,18 @@ describe('share data', () => {
     expect(decodeShareData('not-valid-compressed-data')).toBeNull();
     expect(decodeShareData(encodeShareData({ prompt: '', styleName: '', html: '<p>x</p>' }))).toBeNull();
   });
+
+  it('rejects oversized compressed input before decompression', () => {
+    expect(decodeShareData('x'.repeat(30_001))).toBeNull();
+  });
+
+  it('rejects non-string fields', () => {
+    const malformed = encodeShareData({
+      prompt: { unsafe: true } as unknown as string,
+      styleName: 'style',
+      html: '<p>x</p>',
+    });
+
+    expect(decodeShareData(malformed)).toBeNull();
+  });
 });
