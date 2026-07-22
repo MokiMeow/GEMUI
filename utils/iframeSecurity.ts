@@ -56,6 +56,32 @@ export const isValidIframeOrigin = (origin: string): boolean => {
     return origin === 'null';
 };
 
+interface ArtifactFrame {
+    title: string;
+    contentWindow: MessageEventSource | null;
+}
+
+/**
+ * Bind an incoming message to the exact artifact iframe that owns its ID.
+ * Opaque srcdoc frames all share the `null` origin, so origin alone is not
+ * enough to distinguish one generated preview from another.
+ */
+export const isValidIframeMessageSource = (
+    source: MessageEventSource | null,
+    artifactId: string,
+    frames: Iterable<ArtifactFrame>,
+): boolean => {
+    if (!source || !artifactId) return false;
+
+    try {
+        return Array.from(frames).some(
+            (frame) => frame.title === artifactId && frame.contentWindow === source,
+        );
+    } catch {
+        return false;
+    }
+};
+
 /**
  * Sanitize selection payload from iframe
  * Limits sizes to prevent memory issues
