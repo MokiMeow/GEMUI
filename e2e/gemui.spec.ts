@@ -417,6 +417,12 @@ test('keeps core panels inside phone, tablet, and laptop viewports', async ({ pa
             expect(focusedBox?.y || 0).toBeGreaterThanOrEqual((actionsBox?.y || 0) + (actionsBox?.height || 0));
             expect((focusedBox?.y || 0) + (focusedBox?.height || 0)).toBeLessThanOrEqual((composerBox?.y || 0) - 8);
 
+            await actions.getByRole('button', { name: /Preview size:/ }).click();
+            const viewportMenu = page.getByRole('menu', { name: 'Preview sizes' });
+            await expectInsideViewport(viewportMenu);
+            await expect(viewportMenu.getByRole('menuitemradio', { name: 'Desktop 1440 by 900' })).toBeVisible();
+            await page.keyboard.press('Escape');
+
             await actions.getByRole('button', { name: 'More actions' }).click();
             await expectInsideViewport(page.getByRole('menu'));
             await page.getByRole('menuitem', { name: 'Export' }).click();
