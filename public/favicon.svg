@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 64 64" role="img" aria-label="Flash UI">
+  <rect x="3" y="3" width="58" height="58" rx="16" fill="#0a0a0b"/>
+  <rect x="3.75" y="3.75" width="56.5" height="56.5" rx="15.25" fill="none" stroke="#35353a" stroke-width="1.5"/>
+  <path fill="#f4f4f5" d="M24 14h28l-4 9H31l-2.7 7H43l-4 9H25l-6 15H9l15-40Z"/>
+  <path fill="#7ee2a8" d="m47 33 2.4 5.6L55 41l-5.6 2.4L47 49l-2.4-5.6L39 41l5.6-2.4L47 33Z"/>
+</svg>
