@@ -1,6 +1,6 @@
 {
-  "name": "GEMUI",
-  "description": "Generate, compare, refine, and export three distinct responsive interface directions with Gemini.",
+  "name": "Flash UI",
+  "description": "Generate, compare, refine, and export three distinct responsive interface directions with your preferred AI provider.",
   "requestFramePermissions": [],
   "prompt": ""
 }

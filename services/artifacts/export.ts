@@ -24,7 +24,7 @@ export const getExportWarnings = (html: string): ExportWarning[] => {
     return warnings;
 };
 
-export const buildHtmlExport = (html: string, title = 'GEMUI export'): string => (
+export const buildHtmlExport = (html: string, title = 'Flash UI export'): string => (
     normalizeArtifactHtml(html, title)
 );
 
@@ -80,7 +80,7 @@ export const captureArtifactPng = async (options: {
     if (!capture.html.trim()) throw new Error('Cannot capture an empty artifact.');
 
     const frame = document.createElement('iframe');
-    frame.title = 'GEMUI PNG capture';
+    frame.title = 'Flash UI PNG capture';
     frame.setAttribute('sandbox', 'allow-same-origin');
     frame.style.position = 'fixed';
     frame.style.left = '-100000px';
@@ -116,7 +116,7 @@ export const captureArtifactPng = async (options: {
         if (!dataUrl.startsWith('data:image/png')) throw new Error('PNG capture returned no image.');
         const anchor = document.createElement('a');
         anchor.href = dataUrl;
-        anchor.download = options.filename || `gemui-${viewport.id}.png`;
+        anchor.download = options.filename || `flash-ui-${viewport.id}.png`;
         anchor.click();
         return { warnings: capture.warnings };
     } finally {

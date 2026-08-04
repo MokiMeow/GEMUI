@@ -8,6 +8,7 @@ import {
     EditIcon,
 } from './Icons';
 import { Tooltip } from './Tooltip';
+import type { ReactNode } from 'react';
 
 const MoreIcon = () => (
     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
@@ -16,6 +17,7 @@ const MoreIcon = () => (
 );
 
 interface ActionMenuProps {
+    viewportControl?: ReactNode;
     isVisualMode: boolean;
     showStyleChips: boolean;
     isFavorite: boolean;
@@ -35,6 +37,7 @@ interface ActionMenuProps {
 }
 
 export const ActionMenu = ({
+    viewportControl,
     isVisualMode,
     showStyleChips,
     isFavorite,
@@ -54,13 +57,15 @@ export const ActionMenu = ({
 }: ActionMenuProps) => (
     <nav className="action-menu" aria-label="Design actions">
         <Tooltip text="Grid view" position="bottom" delay={200}><button className="action-btn" onClick={onGridView} aria-label="Grid view"><GridIcon /></button></Tooltip>
+        {viewportControl}
         <Tooltip text={isVisualMode ? 'Exit visual editing' : 'Visual edit'} position="bottom" delay={200}><button className={`action-btn ${isVisualMode ? 'active' : ''}`} onClick={onToggleVisualMode} aria-label="Visual edit" aria-pressed={isVisualMode}><EditIcon /></button></Tooltip>
-        <Tooltip text="Style modifiers" position="bottom" delay={200}><button className={`action-btn ${showStyleChips ? 'active' : ''}`} onClick={onToggleStyleChips} aria-label="Style modifiers" aria-pressed={showStyleChips}><SparklesIcon /></button></Tooltip>
-        <Tooltip text={isFavorite ? 'Remove favorite' : 'Add favorite'} position="bottom" delay={200}><button className="action-btn" onClick={onToggleFavorite} aria-label={isFavorite ? 'Remove favorite' : 'Add favorite'} aria-pressed={isFavorite}><StarIcon filled={isFavorite} /></button></Tooltip>
-        <Tooltip text="Export" position="bottom" delay={200}><button className="action-btn" onClick={onOpenExport} aria-label="Open export options"><DownloadIcon /></button></Tooltip>
         <div className="action-dropdown">
             <Tooltip text="More actions" position="bottom" delay={200}><button className="action-btn" onClick={onToggleMoreDropdown} aria-label="More actions" aria-expanded={moreDropdownOpen} aria-haspopup="menu" aria-controls="design-more-menu"><MoreIcon /></button></Tooltip>
             <div id="design-more-menu" className={`dropdown-menu ${moreDropdownOpen ? 'open' : ''}`} role="menu" hidden={!moreDropdownOpen}>
+                <button role="menuitem" className="dropdown-item" onClick={() => { onToggleStyleChips(); onToggleMoreDropdown(); }}><SparklesIcon /> {showStyleChips ? 'Hide style modifiers' : 'Style modifiers'}</button>
+                <button role="menuitem" className="dropdown-item" onClick={() => { onToggleFavorite(); onToggleMoreDropdown(); }}><StarIcon filled={isFavorite} /> {isFavorite ? 'Remove favorite' : 'Add favorite'}</button>
+                <button role="menuitem" className="dropdown-item" onClick={() => { onOpenExport(); onToggleMoreDropdown(); }}><DownloadIcon /> Export</button>
+                <div className="dropdown-separator" role="separator" />
                 <button role="menuitem" className="dropdown-item" onClick={onGenerateVariations}><SparklesIcon /> Variations</button>
                 <button role="menuitem" className="dropdown-item" onClick={onShowCode}><CodeIcon /> Source</button>
                 <button role="menuitem" className="dropdown-item" onClick={onShowInspect}><InspectIcon /> Inspect</button>

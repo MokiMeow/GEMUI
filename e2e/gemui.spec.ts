@@ -75,6 +75,7 @@ test('generates three safe directions and exports the selected viewport faithful
     await expect(page.getByRole('button', { name: 'Open Editorial narrative design' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Open Task workspace design' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Open Visual showcase design' })).toBeVisible();
+    await expect(page.getByText('Fits viewport')).toHaveCount(0);
     expect(streamStarts).toHaveLength(3);
     expect(Math.max(...streamStarts) - Math.min(...streamStarts)).toBeLessThan(500);
     expect(requestedUrls.some((url) => /vercel|analytics|insights/i.test(url))).toBe(false);
@@ -89,13 +90,28 @@ test('generates three safe directions and exports the selected viewport faithful
     }
 
     const firstCard = page.getByRole('button', { name: 'Open Editorial narrative design' });
+    await firstCard.hover();
+    expect(await firstCard.evaluate((element) => getComputedStyle(element).boxShadow)).toBe('none');
     await firstCard.focus();
     await page.keyboard.press('Enter');
-    await page.getByRole('radio', { name: 'Mobile 390 by 844' }).check();
+    const [focusedBox, composerBox] = await Promise.all([
+        page.locator('.artifact-card.focused').boundingBox(),
+        page.locator('.bottom-bar').boundingBox(),
+    ]);
+    await expect(page.locator('.artifact-card.focused')).toHaveCSS('border-top-width', '0px');
+    await expect(page.locator('.artifact-card.focused')).toHaveCSS('border-radius', '0px');
+    expect(focusedBox).not.toBeNull();
+    expect(composerBox).not.toBeNull();
+    expect((focusedBox?.y || 0) + (focusedBox?.height || 0)).toBeLessThanOrEqual((composerBox?.y || 0) - 16);
+    await page.getByRole('button', { name: 'Preview size: Laptop 1280 by 800' }).click();
+    await page.getByRole('menuitemradio', { name: 'Mobile 390 by 844' }).click();
     await expect(page.locator('.artifact-card.focused iframe')).toHaveCSS('width', '390px');
     await expect(page.locator('.artifact-card.focused iframe')).toHaveCSS('height', '844px');
 
-    await page.getByRole('button', { name: 'Open export options' }).click();
+    const designActions = page.getByRole('navigation', { name: 'Design actions' });
+    await expect(designActions.getByRole('button', { name: 'Style modifiers' })).toHaveCount(0);
+    await designActions.getByRole('button', { name: 'More actions' }).click();
+    await page.getByRole('menuitem', { name: 'Export' }).click();
     const htmlDownload = page.waitForEvent('download');
     await page.getByRole('button', { name: 'Download HTML' }).click();
     const htmlPath = await (await htmlDownload).path();
@@ -129,22 +145,21 @@ test('hydrates local projects before importing a v2 share and keeps dialogs keyb
     }, persisted);
     await page.goto(`/#share=v2.${shared}`);
 
-    const sharedCard = page.getByRole('button', { name: 'Open Shared direction design' });
-    await expect(sharedCard).toBeVisible();
+    const sharedHeading = page.frameLocator('.artifact-card.focused iframe').getByRole('heading', { name: 'Shared project workspace' });
+    await expect(sharedHeading).toBeVisible();
     expect(page.url()).not.toContain('#share=');
     await page.getByRole('button', { name: 'History' }).click();
     await expect(page.getByText('Saved local project')).toBeVisible();
     await expect(page.getByText('Shared project')).toBeVisible();
     await page.getByRole('button', { name: 'Close History' }).click();
 
-    await sharedCard.focus();
-    await page.keyboard.press('Enter');
     await expect(page.locator('.artifact-card.focused')).toHaveCount(1);
 
     await page.getByRole('textbox', { name: 'Describe a change to this design' }).focus();
     await page.keyboard.press('Control+k');
     const shortcuts = page.getByRole('dialog', { name: 'Keyboard Shortcuts' });
     await expect(shortcuts).toBeVisible();
+    await expect(shortcuts.getByRole('button', { name: 'Close Keyboard Shortcuts' })).toBeFocused();
     await page.keyboard.press('Escape');
     await expect(shortcuts).toBeHidden();
     await expect(page.getByRole('textbox', { name: 'Describe a change to this design' })).toBeFocused();
@@ -252,6 +267,7 @@ test('keeps design-action labels on screen and presents a clear visual editor', 
     await page.locator('.action-menu').getByRole('button', { name: 'Visual edit' }).click();
     const visualPanel = page.getByRole('complementary', { name: 'Visual edit panel' });
     await expect(visualPanel).toBeVisible();
+    await expect(page.locator('.bottom-bar')).toBeHidden();
     await expect(visualPanel.getByText('Choose an element in the preview')).toBeVisible();
     await expect(visualPanel.getByRole('button', { name: 'Show outlines' })).toBeVisible();
     await expect(visualPanel.getByText('Quick Actions')).toHaveCount(0);

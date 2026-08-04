@@ -32,7 +32,7 @@ interface StructuredPromptRequest extends PromptRequest {
   responseSchema: Record<string, unknown>;
 }
 
-export const GEMUI_SYSTEM_INSTRUCTION = `You are GEMUI, a senior product designer and frontend engineer.
+export const FLASH_UI_SYSTEM_INSTRUCTION = `You are Flash UI, a senior product designer and frontend engineer.
 Ground every visual decision in the supplied subject, audience, content, and primary task.
 Prefer clear information architecture, realistic copy, semantic HTML, accessibility, and responsive behavior over decorative trends.
 Use one brief-specific signature element with restraint elsewhere. Do not invent trademarks or imitate a named living artist.
@@ -93,7 +93,7 @@ export const buildDirectionRequest = (input: {
   brief: DesignBrief;
   references: ReferenceManifestItem[];
 }): StructuredPromptRequest => ({
-  systemInstruction: GEMUI_SYSTEM_INSTRUCTION,
+  systemInstruction: FLASH_UI_SYSTEM_INSTRUCTION,
   responseSchema: DESIGN_DIRECTIONS_SCHEMA,
   prompt: `${briefBlock(input.brief)}
 
@@ -108,7 +108,7 @@ export const buildArtifactRequest = (input: {
   direction: DesignDirection;
   references: ReferenceManifestItem[];
 }): PromptRequest => ({
-  systemInstruction: GEMUI_SYSTEM_INSTRUCTION,
+  systemInstruction: FLASH_UI_SYSTEM_INSTRUCTION,
   prompt: `${briefBlock(input.brief)}
 
 ${referenceBlock(input.references)}
@@ -133,7 +133,7 @@ export const buildVariationRequest = (input: {
   currentHtml: string;
   instruction: string;
 }): PromptRequest => ({
-  systemInstruction: GEMUI_SYSTEM_INSTRUCTION,
+  systemInstruction: FLASH_UI_SYSTEM_INSTRUCTION,
   prompt: `${briefBlock(input.brief)}
 
 ${referenceBlock(input.references)}
@@ -154,7 +154,7 @@ export const buildVisualEditRequest = (input: {
   selectedOuterHtml: string;
   instruction: string;
 }): StructuredPromptRequest => ({
-  systemInstruction: GEMUI_SYSTEM_INSTRUCTION,
+  systemInstruction: FLASH_UI_SYSTEM_INSTRUCTION,
   responseSchema: VISUAL_EDIT_SCHEMA,
   prompt: `## Selected element
 ID: ${input.selectedId}

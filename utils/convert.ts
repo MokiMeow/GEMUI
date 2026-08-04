@@ -234,7 +234,7 @@ const getCodeSandboxParameters = (payload: unknown): string => {
 export const openInCodeSandbox = (html: string): void => {
     const files = {
         'index.html': { content: wrapHtmlDocument(html) },
-        'package.json': { content: JSON.stringify({ name: 'gemui-export', version: '1.0.0', description: 'Exported from GEMUI', main: 'index.html' }, null, 2) },
+        'package.json': { content: JSON.stringify({ name: 'flash-ui-export', version: '1.0.0', description: 'Exported from Flash UI', main: 'index.html' }, null, 2) },
     };
     const form = document.createElement('form');
     form.method = 'POST';
@@ -251,8 +251,8 @@ export const openInCodeSandbox = (html: string): void => {
 
 export const buildStackBlitzProject = (html: string) => ({
     files: { 'index.html': wrapHtmlDocument(html) },
-    title: 'GEMUI Export',
-    description: 'Exported from GEMUI',
+    title: 'Flash UI Export',
+    description: 'Exported from Flash UI',
     template: 'html',
 });
 

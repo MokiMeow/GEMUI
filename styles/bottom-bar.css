@@ -18,6 +18,10 @@
     left: calc(50% + var(--sidebar-width) / 2);
 }
 
+.bottom-bar.is-visual-mode {
+    display: none;
+}
+
 .input-container {
     display: grid;
     gap: 6px;

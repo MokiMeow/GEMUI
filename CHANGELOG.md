@@ -2,6 +2,25 @@
 
 ## 2026-08-04
 
+### Flash UI resilience and workspace layout
+
+- Renamed the provider-neutral product surface from GEMUI to Flash UI while
+  preserving existing browser storage, share links, and preview protocols.
+- Added request-start and stream-inactivity deadlines so one stalled provider
+  direction cannot leave the entire generation running forever.
+- Detects provider token-limit stops and structurally incomplete HTML, keeps the
+  partial draft, and presents a direction-specific retry instead of a blank or
+  misleadingly complete card.
+- Added regeneration to completed cards, removed card shadows and the focused
+  card frame, moved viewport choices behind an icon in the design-action bar,
+  and kept clear preview space above the floating composer.
+- Reduced the focused action bar to Grid, Viewport, Visual Edit, and More;
+  secondary actions now live in the labeled More menu.
+- Removed the healthy-state Fits viewport overlay. Only measured overflow now
+  appears, as a small repair action at the bottom edge of the preview.
+- Removed the redundant composer during visual editing, where the dedicated
+  visual panel already contains the relevant editing controls.
+
 ### Visual editor and icon labels
 
 - Made icon tooltips open below their controls and clamp inside the viewport at

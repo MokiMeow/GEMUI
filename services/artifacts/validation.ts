@@ -108,8 +108,20 @@ export const validateArtifactHtml = (rawHtml: string): ArtifactValidationReport 
     };
 };
 
-export const normalizeArtifactHtml = (rawHtml: string, fallbackTitle = 'GEMUI artifact'): string => {
+export const normalizeArtifactHtml = (
+    rawHtml: string,
+    fallbackTitle = 'Flash UI artifact',
+    options: { requireComplete?: boolean } = {},
+): string => {
     if (!rawHtml.trim()) return '';
+    if (options.requireComplete) {
+        const hasCompleteStructure = /^\s*<!doctype\s+html/i.test(rawHtml)
+            && /<html(?:\s|>)/i.test(rawHtml)
+            && /<body(?:\s|>)/i.test(rawHtml)
+            && /<\/body\s*>/i.test(rawHtml)
+            && /<\/html\s*>\s*$/i.test(rawHtml);
+        if (!hasCompleteStructure) return '';
+    }
     const doc = parse(rawHtml);
     doc.documentElement.setAttribute('lang', doc.documentElement.getAttribute('lang') || 'en');
 
