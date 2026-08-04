@@ -79,11 +79,14 @@ export const InputOptionsMenu: React.FC<InputOptionsMenuProps> = ({
                 onClick={() => setIsOpen(!isOpen)}
                 disabled={disabled}
                 title="Options"
+                aria-label="Prompt and theme options"
+                aria-expanded={isOpen}
+                aria-haspopup="dialog"
             >
                 <SlidersIcon />
             </button>
             {isOpen && (
-                <div className="input-options-dropdown">
+                <div className="input-options-dropdown" role="dialog" aria-label="Prompt and theme options">
                     <div className="input-options-tabs">
                         <button
                             className={`input-options-tab ${activeTab === 'history' ? 'active' : ''}`}

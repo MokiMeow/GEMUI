@@ -1,21 +1,24 @@
-# Flash UI Importer (Figma plugin)
+# GEMUI Importer (Figma plugin)
 
-This is a minimal Figma plugin that imports a JSON export from Flash UI and creates basic Frames/Text nodes.
+This Figma plugin imports a GEMUI JSON handoff and creates basic Frame and Text nodes.
 
 ## Build
 
 1. Install the repository toolchain:
    - `npm ci`
-2. Compile plugin:
-   - `npx tsc --pretty false --project figma-plugin/tsconfig.json`
-3. In Figma: Plugins → Development → Import plugin from manifest… → select `figma-plugin/manifest.json`
+2. Compile the plugin bundle:
+   - `npm run figma:build`
+3. Confirm the committed bundle is current:
+   - `npm run figma:check`
+4. In Figma: Plugins → Development → Import plugin from manifest… → select `figma-plugin/manifest.json`
 
 ## Usage
 
-1. In Flash UI, export the Figma JSON (Export drawer).
+1. Focus a completed design in GEMUI, open **More actions**, and choose **Figma JSON**.
 2. In Figma plugin UI, paste the JSON and click Import.
 
 Notes:
-- This importer is intentionally minimal. It creates Frames for most elements and Text nodes for leaf text elements.
-- Complex CSS layout (flex/grid) is not reproduced; positioning uses DOM bounding boxes.
+- This importer creates Frames for element layers and Text nodes for leaf text. The JSON contains sanitized DOM geometry and a bounded set of computed styles.
+- It is a visual handoff, not an HTML-to-native-Figma conversion. Auto Layout, constraints, component variants, interactions, gradients, pseudo-elements, and responsive rules are not reconstructed.
+- Flex and grid layouts are flattened to captured DOM bounding boxes at the selected preview viewport. Expect to refine the imported layer structure in Figma.
 

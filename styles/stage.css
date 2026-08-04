@@ -24,7 +24,9 @@
     z-index: 1;
     opacity: 1;
     transform: scale(1);
-    transition: all 0.6s cubic-bezier(0.4, 0, 0.2, 1);
+    transition-property: var(--interactive-transition-properties);
+    transition-duration: 0.6s;
+    transition-timing-function: var(--transition-easing);
     padding: 24px;
 }
 
@@ -70,7 +72,10 @@
     font-size: 14px;
     font-weight: 500;
     border-radius: var(--radius-full);
-    transition: all var(--transition-base);
+
+    transition-property: var(--interactive-transition-properties);
+    transition-duration: 200ms;
+    transition-timing-function: var(--transition-easing);
     animation: fadeInUp 0.8s ease-out 0.2s backwards;
     cursor: pointer;
 }
@@ -134,7 +139,10 @@
     font-size: 13px;
     font-weight: 500;
     border-radius: var(--radius-full);
-    transition: all var(--transition-base);
+
+    transition-property: var(--interactive-transition-properties);
+    transition-duration: 200ms;
+    transition-timing-function: var(--transition-easing);
     cursor: pointer;
 }
 
@@ -155,7 +163,10 @@
     font-size: 12px;
     color: var(--text-muted);
     text-decoration: none;
-    transition: all var(--transition-fast);
+
+    transition-property: var(--interactive-transition-properties);
+    transition-duration: 150ms;
+    transition-timing-function: var(--transition-easing);
 }
 
 .api-key-prompt-link:hover {
@@ -208,7 +219,9 @@
     border-radius: var(--radius-lg);
     overflow: hidden;
     cursor: pointer;
-    transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+    transition-property: var(--interactive-transition-properties);
+    transition-duration: 0.3s;
+    transition-timing-function: var(--transition-easing);
     display: flex;
     flex-direction: column;
     animation: cardEnter 0.5s ease-out backwards;
@@ -259,6 +272,86 @@
     overflow: hidden;
 }
 
+.preview-fit-badge {
+    position: absolute;
+    top: 10px;
+    right: 10px;
+    z-index: 4;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    min-height: 28px;
+    padding: 0 9px;
+    border: 1px solid rgba(126, 226, 168, 0.3);
+    border-radius: var(--radius-full);
+    background: rgba(8, 22, 15, 0.88);
+    color: #7ee2a8;
+    font-size: 10px;
+    font-weight: 600;
+    backdrop-filter: blur(8px);
+}
+
+.preview-fit-badge.overflowing {
+    border-color: rgba(251, 191, 36, 0.35);
+    background: rgba(31, 22, 7, 0.9);
+    color: #fbbf24;
+}
+
+.preview-fit-badge button {
+    padding: 3px 7px;
+    border-radius: var(--radius-full);
+    background: rgba(255, 255, 255, 0.1);
+    color: inherit;
+    font: inherit;
+}
+
+.artifact-error {
+    position: absolute;
+    inset: 0;
+    z-index: 3;
+    display: grid;
+    place-content: center;
+    gap: 8px;
+    padding: 32px;
+    color: var(--text-secondary);
+    text-align: center;
+    background: var(--bg-secondary);
+}
+
+.artifact-error strong {
+    color: var(--text-primary);
+    font-size: 14px;
+}
+
+.artifact-error span {
+    max-width: 36ch;
+    font-size: 13px;
+    line-height: 1.5;
+}
+
+.artifact-error small {
+    color: var(--text-muted);
+    font-size: 11px;
+}
+
+.artifact-retry-btn {
+    justify-self: center;
+    min-height: 36px;
+    margin-top: 6px;
+    padding: 0 14px;
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    border-radius: var(--radius-full);
+    background: rgba(255, 255, 255, 0.08);
+    color: var(--text-primary);
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.artifact-retry-btn:hover {
+    border-color: rgba(255, 255, 255, 0.3);
+    background: rgba(255, 255, 255, 0.14);
+}
+
 .artifact-iframe {
     position: absolute;
     top: 0;
@@ -274,7 +367,9 @@
     opacity: 0;
     pointer-events: none;
     transform: scale(0.9);
-    transition: all 0.4s cubic-bezier(0.4, 0, 0.2, 1);
+    transition-property: var(--interactive-transition-properties);
+    transition-duration: 0.4s;
+    transition-timing-function: var(--transition-easing);
 }
 
 .stage-container.mode-focus .artifact-card,
@@ -397,7 +492,10 @@
     z-index: 200;
     opacity: 0;
     transform: translateY(8px);
-    transition: all var(--transition-fast);
+
+    transition-property: var(--interactive-transition-properties);
+    transition-duration: 150ms;
+    transition-timing-function: var(--transition-easing);
     pointer-events: none;
 }
 
@@ -431,7 +529,10 @@
     background: transparent;
     border-radius: var(--radius-sm);
     color: var(--text-secondary);
-    transition: all var(--transition-fast);
+
+    transition-property: var(--interactive-transition-properties);
+    transition-duration: 150ms;
+    transition-timing-function: var(--transition-easing);
 }
 
 .toolbar-btn:hover {
@@ -451,3 +552,54 @@
     margin: 0 4px;
 }
 
+.viewport-selector {
+    position: absolute;
+    top: 16px;
+    left: 50%;
+    z-index: 82;
+    display: flex;
+    gap: 3px;
+    padding: 4px;
+    margin: 0;
+    color: var(--text-secondary);
+    background: rgba(24, 24, 27, 0.88);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 12px;
+    transform: translateX(-50%);
+    backdrop-filter: blur(14px);
+}
+
+.viewport-selector label {
+    display: grid;
+    gap: 1px;
+    min-width: 70px;
+    padding: 6px 8px;
+    text-align: center;
+    border-radius: 8px;
+    cursor: pointer;
+}
+
+.viewport-selector label.active {
+    color: var(--text-primary);
+    background: rgba(255, 255, 255, 0.1);
+}
+
+.viewport-selector input {
+    position: absolute;
+    opacity: 0;
+}
+
+.viewport-selector label:has(input:focus-visible) {
+    outline: 2px solid var(--text-primary);
+    outline-offset: 2px;
+}
+
+.viewport-selector span {
+    font-size: 11px;
+    font-weight: 600;
+}
+
+.viewport-selector small {
+    color: var(--text-tertiary);
+    font-size: 9px;
+}

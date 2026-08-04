@@ -26,6 +26,20 @@ export type IncomingMessageType = typeof ALLOWED_INCOMING_TYPES[number];
 const MAX_OUTER_HTML_LENGTH = 50000;
 const MAX_TEXT_CONTENT_LENGTH = 10000;
 const MAX_NODES_COUNT = 1000;
+const MAX_ID_LENGTH = 200;
+const MAX_STYLE_VALUE_LENGTH = 200;
+const MAX_BOX_VALUE = 1_000_000;
+const ALLOWED_COMPUTED_FIELDS = new Set([
+    'color',
+    'backgroundColor',
+    'fontSize',
+    'fontWeight',
+    'padding',
+    'margin',
+    'borderRadius',
+    'border',
+    'opacity',
+]);
 
 /**
  * Validate outgoing message structure before sending to iframe
@@ -112,5 +126,46 @@ export const sanitizeSelectionPayload = (data: any): any => {
  */
 export const sanitizeExportTreePayload = (data: any): any[] => {
     if (!data || !Array.isArray(data.nodes)) return [];
-    return data.nodes.slice(0, MAX_NODES_COUNT);
+    const inputNodes = data.nodes as unknown[];
+    const boundedNumber = (value: unknown) => {
+        const number = Number(value);
+        if (!Number.isFinite(number)) return 0;
+        return Math.max(-MAX_BOX_VALUE, Math.min(MAX_BOX_VALUE, number));
+    };
+    return inputNodes
+        .filter((node: unknown): node is Record<string, unknown> => Boolean(node) && typeof node === 'object' && !Array.isArray(node))
+        .slice(0, MAX_NODES_COUNT)
+        .map((node) => {
+            const computed: Record<string, string> = {};
+            if (node.computed && typeof node.computed === 'object' && !Array.isArray(node.computed)) {
+                for (const [key, value] of Object.entries(node.computed)) {
+                    if (!ALLOWED_COMPUTED_FIELDS.has(key) || typeof value !== 'string') continue;
+                    if (/javascript\s*:/i.test(value)) continue;
+                    computed[key] = value.slice(0, MAX_STYLE_VALUE_LENGTH);
+                }
+            }
+            const box = node.box && typeof node.box === 'object' && !Array.isArray(node.box)
+                ? node.box as Record<string, unknown>
+                : {};
+            return {
+                id: String(node.id || '').slice(0, MAX_ID_LENGTH),
+                parentId: typeof node.parentId === 'string' ? node.parentId.slice(0, MAX_ID_LENGTH) : null,
+                tagName: String(node.tagName || '').toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 50),
+                text: String(node.text || '').slice(0, MAX_TEXT_CONTENT_LENGTH),
+                box: {
+                    x: boundedNumber(box.x),
+                    y: boundedNumber(box.y),
+                    width: boundedNumber(box.width),
+                    height: boundedNumber(box.height),
+                },
+                computed,
+                children: Array.isArray(node.children)
+                    ? (node.children as unknown[])
+                        .filter((id): id is string => typeof id === 'string')
+                        .slice(0, 500)
+                        .map((id) => id.slice(0, MAX_ID_LENGTH))
+                    : [],
+            };
+        })
+        .filter((node) => Boolean(node.id && node.tagName));
 };

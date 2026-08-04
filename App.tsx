@@ -4,12 +4,33 @@
  * Created by Mohith | Original concept by Ammaar
  */
 
-import { createGenAI } from './utils/genai';
 import React, { useState, useCallback, useEffect, useRef } from 'react';
 import type { GeneratedImage, ImageGenAspectRatio, ImageGenModel, ImageGenResolution } from './components/ImageGeneratorPanel';
+import { createGeminiClient } from './services/gemini/client';
+import { createTextClient, ProviderRequestError } from './services/ai/client';
+import {
+    DEFAULT_TEXT_MODEL_ID,
+    getTextModel,
+    isTextModelId,
+    type TextModelId,
+} from './services/ai/models';
+import { getImageModel } from './services/gemini/models';
+import { createDesignBriefFromPrompt } from './services/gemini/prompts';
+import { FALLBACK_DESIGN_DIRECTIONS, type DesignDirection } from './services/gemini/schemas';
+import { buildPreviewDocument } from './services/artifacts/previewPolicy';
+import { normalizeArtifactHtml } from './services/artifacts/validation';
+import { captureArtifactPng } from './services/artifacts/export';
+import { createFigmaExportController, type FigmaExportController } from './services/figma/export';
+import { DEFAULT_VIEWPORT_ID, getViewport, type PreviewViewportId } from './services/artifacts/viewports';
+import {
+    appendImagesWithinBudget,
+    normalizeReferenceImage,
+    selectReferencesForModel,
+    toGeminiReferenceManifest,
+} from './services/references/images';
 
 // Types
-import { Artifact, Session } from './types';
+import { Artifact, Session, type ReferenceImage, type ReferenceRole } from './types';
 import { useVariations } from './hooks/useVariations';
 import { VisualSelection } from './visualEditor';
 
@@ -19,6 +40,7 @@ import {
     ThemePreset,
     StyleChip,
     INITIAL_PLACEHOLDERS,
+    TEXT_MODEL_STORAGE_KEY,
 } from './constants/index';
 
 // Hooks
@@ -27,10 +49,10 @@ import { useToast, useApiKey, useSessionStorage, useErrorModal, useFocusNavigati
 // Utils
 import { generateId } from './utils';
 import { downloadHtml, downloadTextFile, copyToClipboard, downloadBatchAsZip } from './utils/download';
-import { validateOutgoingMessage, validateIncomingMessage, isValidIframeMessageSource, isValidIframeOrigin, sanitizeSelectionPayload, sanitizeExportTreePayload } from './utils/iframeSecurity';
+import { validateOutgoingMessage, validateIncomingMessage, isValidIframeMessageSource, isValidIframeOrigin, sanitizeSelectionPayload } from './utils/iframeSecurity';
 import { convertToReact, convertToVue, convertToTailwind, convertToShadcn, convertToMUI, convertToChakra, openInCodeSandbox, openInStackBlitz } from './utils/convert';
-import { generateShareUrl, parseSharedDesignFromUrl, clearShareFromUrl } from './utils/share';
-import { formatTokensAsCss, formatTokensAsJson, downloadTokensAsCss, downloadTokensAsJson } from './utils/designSystem';
+import { generateShareUrl, parseSharedDesignFromUrl, clearShareFromUrl, hasShareInUrl, type SharedDesign, type ShareMode } from './utils/share';
+import { downloadTokensAsJson } from './utils/designSystem';
 import { analyzeArtifactHtml } from './artifactTools';
 
 // Components
@@ -46,11 +68,16 @@ import {
     CreditsFooter,
     VisualSidebar,
     ImageGeneratorPanel,
+    AttachmentTray,
+    ViewportSelector,
+    ExportSheet,
     InputOptionsMenu,
     ApiKeyModal,
     ErrorModal,
     KeyboardShortcutsModal,
     PrivacyModal,
+    Dialog,
+    ConfirmDialog,
     ThinkingIcon,
     ArrowLeftIcon,
     ArrowRightIcon,
@@ -59,6 +86,7 @@ import {
     EditIcon,
     StarIcon,
     DownloadIcon,
+    ModelPicker,
 } from './components';
 
 // Utilities
@@ -78,6 +106,24 @@ const PlusIcon = () => (
     </svg>
 );
 
+const visualDraftFromSelection = (selection: VisualSelection) => ({
+    textContent: selection.textContent || '',
+    color: selection.computed?.color || '',
+    backgroundColor: selection.computed?.backgroundColor || '',
+    fontSize: selection.computed?.fontSize || '',
+    fontWeight: selection.computed?.fontWeight || '',
+    padding: selection.computed?.padding || '',
+    margin: selection.computed?.margin || '',
+    borderRadius: selection.computed?.borderRadius || '',
+    border: selection.computed?.border || '',
+    opacity: selection.computed?.opacity || '',
+});
+
+const generationFailureMessage = (error: unknown): string => {
+    if (error instanceof Error && error.message.trim()) return error.message.trim();
+    return 'This direction could not be generated. Check provider access, then retry it.';
+};
+
 export default function App() {
     // Session management
     const {
@@ -86,6 +132,8 @@ export default function App() {
         currentSessionIndex,
         setCurrentSessionIndex,
         currentSession,
+        isHydrated,
+        persistenceError,
         clearAllSessions,
         deleteSession,
     } = useSessionStorage();
@@ -93,10 +141,21 @@ export default function App() {
     // Toast notifications
     const { message: toastMessage, showToast } = useToast();
 
+    const [textModelId, setTextModelId] = useState<TextModelId>(() => {
+        const saved = localStorage.getItem(TEXT_MODEL_STORAGE_KEY) || '';
+        return isTextModelId(saved) ? saved : DEFAULT_TEXT_MODEL_ID;
+    });
+    const activeTextModel = getTextModel(textModelId);
+
     // API key management
     const {
         apiKey,
         hasKey: hasApiKey,
+        hasAnyKey,
+        connectedProviders,
+        getKey,
+        inputProvider: apiKeyProvider,
+        setInputProvider: setApiKeyProvider,
         isValidating: isValidatingApiKey,
         validationError: apiKeyValidationError,
         showModal: showApiKeyModal,
@@ -109,7 +168,7 @@ export default function App() {
         wipeAllData,
         openModal: openApiKeyModal,
         closeModal: closeApiKeyModal,
-    } = useApiKey();
+    } = useApiKey(activeTextModel.provider);
 
     // Error modal
     const { errorModal, hideError, handleApiError } = useErrorModal();
@@ -131,19 +190,30 @@ export default function App() {
         buildVariation,
     } = useVariations({
         apiKey,
+        modelId: textModelId,
         currentSession,
         focusedArtifactIndex,
         openApiKeyModal,
         handleApiError,
         onOpenDrawer: () => setDrawerState({ isOpen: true, mode: 'variations', title: 'Variations', data: null }),
     });
+
+    useEffect(() => {
+        localStorage.setItem(TEXT_MODEL_STORAGE_KEY, textModelId);
+    }, [textModelId]);
+
+    const chooseTextModel = useCallback((nextModelId: TextModelId) => {
+        const nextModel = getTextModel(nextModelId);
+        setTextModelId(nextModelId);
+        if (!getKey(nextModel.provider)) openApiKeyModal(nextModel.provider);
+    }, [getKey, openApiKeyModal]);
     const [inputValue, setInputValue] = useState<string>('');
     const [isLoading, setIsLoading] = useState<boolean>(false);
-    const lastPromptRef = useRef<string>('');
+    const [lastPrompt, setLastPrompt] = useState<string>('');
     const [placeholderIndex, setPlaceholderIndex] = useState(0);
     const placeholders = INITIAL_PLACEHOLDERS;
     const [mode, setMode] = useState<'chat' | 'visual'>('chat');
-    const [isNewDesignMode, setIsNewDesignMode] = useState<boolean>(false);
+    const [isNewDesignMode, setIsNewDesignMode] = useState<boolean>(currentSessionIndex === -1);
 
     // Drawer state
     const [drawerState, setDrawerState] = useState<{
@@ -157,7 +227,6 @@ export default function App() {
     const [selectedTheme, setSelectedTheme] = useState<ThemePreset>(THEME_PRESETS[0]);
     const [themeDropdownOpen, setThemeDropdownOpen] = useState<boolean>(false);
     const [showStyleChips, setShowStyleChips] = useState<boolean>(false);
-    const [exportDropdownOpen, setExportDropdownOpen] = useState<boolean>(false);
     const [dropdownOpen, setDropdownOpen] = useState<boolean>(false);
     const [showShortcutsModal, setShowShortcutsModal] = useState<boolean>(false);
     const [previewImage, setPreviewImage] = useState<{ dataUrl: string; name: string } | null>(null);
@@ -180,23 +249,24 @@ export default function App() {
     });
 
     // Reference images
-    const [referenceImages, setReferenceImages] = useState<Array<{
-        id: string;
-        dataUrl: string;
-        mimeType: string;
-        base64: string;
-        name: string;
-    }>>([]);
+    const [referenceImages, setReferenceImages] = useState<ReferenceImage[]>([]);
 
     // Other state
     const [historyQuery, setHistoryQuery] = useState<string>('');
     const [favoritesOnly, setFavoritesOnly] = useState<boolean>(false);
     const [pendingFigmaExport, setPendingFigmaExport] = useState<boolean>(false);
     const [sharePreview, setSharePreview] = useState<{ html: string; prompt: string; styleName: string } | null>(null);
+    const [shareMode, setShareMode] = useState<ShareMode>('clean');
+    const [shareIncludePrompt, setShareIncludePrompt] = useState(false);
+    const [sharedPresentation, setSharedPresentation] = useState<SharedDesign | null>(null);
+    const [experimentalExportWarnings, setExperimentalExportWarnings] = useState<string[]>([]);
+    const [pendingDestructiveAction, setPendingDestructiveAction] = useState<
+        { kind: 'wipe-all' | 'clear-history' | 'delete-session'; sessionId?: string } | null
+    >(null);
 
     // Image generation (Gemini Image models)
     const [imageGenPrompt, setImageGenPrompt] = useState<string>('');
-    const [imageGenModel, setImageGenModel] = useState<ImageGenModel>('gemini-2.5-flash-image');
+    const [imageGenModel, setImageGenModel] = useState<ImageGenModel>('gemini-3.1-flash-image');
     const [imageGenAspectRatio, setImageGenAspectRatio] = useState<ImageGenAspectRatio>('16:9');
     const [imageGenResolution, setImageGenResolution] = useState<ImageGenResolution>('2K');
     const [generatedImages, setGeneratedImages] = useState<GeneratedImage[]>([]);
@@ -206,20 +276,20 @@ export default function App() {
     // Refs
     const activeGenerationIdRef = useRef<string | null>(null);
     const abortControllerRef = useRef<AbortController | null>(null);
-    const historyRef = useRef(new Map<string, { past: string[]; future: string[] }>());
+    const [historyByArtifact, setHistoryByArtifact] = useState(
+        () => new Map<string, { past: string[]; future: string[] }>(),
+    );
     const inputRef = useRef<HTMLInputElement>(null);
     const gridScrollRef = useRef<HTMLDivElement>(null);
+    const figmaExportControllerRef = useRef<FigmaExportController | null>(null);
+    const figmaExportStartedRef = useRef(false);
+    const figmaReadyTimeoutRef = useRef<number | null>(null);
     const focusArtifactByIndex = useCallback((index: number) => setFocusedArtifactIndex(index), []);
 
     // Computed values
-    const hasStarted = (sessions.length > 0 && !isNewDesignMode) || isLoading;
+    const hasStarted = !isHydrated || (sessions.length > 0 && !isNewDesignMode) || isLoading;
     const focusedArtifact = focusedArtifactIndex !== null ? currentSession?.artifacts[focusedArtifactIndex] : null;
     const visualEditsEnabled = mode === 'visual' && focusedArtifactIndex !== null;
-
-    // Persist "New" state across refresh: if no active session is selected, treat as new design mode.
-    useEffect(() => {
-        setIsNewDesignMode(currentSessionIndex === -1);
-    }, [currentSessionIndex]);
 
     const isFocusedFavorite = Boolean(
         focusedArtifact &&
@@ -231,10 +301,22 @@ export default function App() {
     // Focus input on mount
     useEffect(() => { inputRef.current?.focus(); }, []);
 
-    // Load shared design from URL on mount
+    // Match the landing/workspace mode after the asynchronous local project load.
     useEffect(() => {
+        if (!isHydrated) return;
+        const timer = window.setTimeout(() => setIsNewDesignMode(currentSessionIndex === -1), 0);
+        return () => window.clearTimeout(timer);
+    }, [currentSessionIndex, isHydrated]);
+
+    // Load a validated shared design only after local projects have hydrated.
+    useEffect(() => {
+        if (!isHydrated) return;
         const sharedDesign = parseSharedDesignFromUrl();
         if (sharedDesign) {
+            if (sharedDesign.mode === 'clean') {
+                setSharedPresentation(sharedDesign);
+                return;
+            }
             const newSession: Session = {
                 id: generateId(),
                 prompt: sharedDesign.prompt,
@@ -246,16 +328,19 @@ export default function App() {
                     status: 'complete',
                 }],
             };
-            setSessions(prev => [...prev, newSession]);
-            setCurrentSessionIndex(sessions.length);
-            setFocusedArtifactIndex(0);
-            setMode('chat');
-            setIsNewDesignMode(false);
-            clearShareFromUrl();
-            showToast('Loaded shared design');
+            const timer = window.setTimeout(() => {
+                setSessions(prev => [...prev, newSession]);
+                setCurrentSessionIndex(sessions.length);
+                setFocusedArtifactIndex(0);
+                setMode('chat');
+                setIsNewDesignMode(false);
+                clearShareFromUrl();
+                showToast('Loaded shared design');
+            }, 0);
+            return () => window.clearTimeout(timer);
         }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, []);
+        if (hasShareInUrl()) showToast('This share link is invalid or too large. The URL was left unchanged.');
+    }, [isHydrated, sessions.length, setCurrentSessionIndex, setSessions, showToast]);
 
     // Cycle placeholders
     useEffect(() => {
@@ -294,6 +379,48 @@ export default function App() {
     // Track ready iframes
     const readyIframesRef = useRef<Set<string>>(new Set());
 
+    const startFigmaTreeRequest = useCallback((artifactId: string) => {
+        if (figmaExportStartedRef.current) return;
+        figmaExportStartedRef.current = true;
+        if (figmaReadyTimeoutRef.current !== null) window.clearTimeout(figmaReadyTimeoutRef.current);
+        const controller = createFigmaExportController({ post: postToFocusedIframe, timeoutMs: 8_000 });
+        figmaExportControllerRef.current = controller;
+        void controller.start(artifactId)
+            .then((nodes) => {
+                downloadTextFile('gemui-figma.json', JSON.stringify({ version: 1, nodes }, null, 2), 'application/json;charset=utf-8');
+                showToast('Downloaded verified Figma JSON');
+            })
+            .catch((error: unknown) => showToast(error instanceof Error ? error.message : 'Figma export failed'))
+            .finally(() => {
+                figmaExportControllerRef.current = null;
+                figmaExportStartedRef.current = false;
+                setPendingFigmaExport(false);
+            });
+    }, [postToFocusedIframe, showToast]);
+
+    const beginFigmaExport = useCallback(() => {
+        if (!focusedArtifact || focusedArtifact.status !== 'complete' || pendingFigmaExport) return;
+        const artifactId = focusedArtifact.id;
+        figmaExportStartedRef.current = false;
+        setPendingFigmaExport(true);
+        setDropdownOpen(false);
+        if (visualEditsEnabled && readyIframesRef.current.has(artifactId)) {
+            window.setTimeout(() => startFigmaTreeRequest(artifactId), 0);
+            return;
+        }
+        readyIframesRef.current.delete(artifactId);
+        figmaReadyTimeoutRef.current = window.setTimeout(() => {
+            if (figmaExportStartedRef.current) return;
+            setPendingFigmaExport(false);
+            showToast('Figma export preview did not become ready. Try again.');
+        }, 8_000);
+    }, [focusedArtifact, pendingFigmaExport, showToast, startFigmaTreeRequest, visualEditsEnabled, setDropdownOpen]);
+
+    useEffect(() => () => {
+        if (figmaReadyTimeoutRef.current !== null) window.clearTimeout(figmaReadyTimeoutRef.current);
+        figmaExportControllerRef.current?.cancel();
+    }, []);
+
     // Visual selection listener (with security validation)
     useEffect(() => {
         const onMessage = (e: MessageEvent) => {
@@ -317,6 +444,7 @@ export default function App() {
             // Handle iframe ready signal
             if (data.type === 'flashui:ready') {
                 readyIframesRef.current.add(data.artifactId);
+                if (pendingFigmaExport && data.artifactId === focusedArtifact?.id) startFigmaTreeRequest(data.artifactId);
                 // Send current X-ray state to newly ready iframe
                 if (visualEditsEnabled && focusedArtifact?.id === data.artifactId) {
                     postToFocusedIframe({ type: 'flashui:set-xray', artifactId: data.artifactId, enabled: visualXrayEnabled });
@@ -329,38 +457,17 @@ export default function App() {
                 const sanitized = sanitizeSelectionPayload(data);
                 if (sanitized) {
                     setVisualSelection(sanitized);
+                    setVisualEditDraft(visualDraftFromSelection(sanitized));
                 }
             }
 
             if (data.type === 'flashui:export-tree-result') {
-                if (!pendingFigmaExport || data.artifactId !== focusedArtifact?.id) return;
-                setPendingFigmaExport(false);
-                // Sanitize and limit node count
-                const nodes = sanitizeExportTreePayload(data);
-                downloadTextFile('flashui-figma.json', JSON.stringify({ nodes }, null, 2), 'application/json;charset=utf-8');
-                showToast('Downloaded Figma JSON');
+                figmaExportControllerRef.current?.accept(data);
             }
         };
         window.addEventListener('message', onMessage);
         return () => window.removeEventListener('message', onMessage);
-    }, [pendingFigmaExport, showToast, visualEditsEnabled, focusedArtifact?.id, visualXrayEnabled, postToFocusedIframe]);
-
-    // Update visual edit draft when selection changes
-    useEffect(() => {
-        if (!visualSelection) return;
-        setVisualEditDraft({
-            textContent: visualSelection.textContent || '',
-            color: visualSelection.computed?.color || '',
-            backgroundColor: visualSelection.computed?.backgroundColor || '',
-            fontSize: visualSelection.computed?.fontSize || '',
-            fontWeight: visualSelection.computed?.fontWeight || '',
-            padding: visualSelection.computed?.padding || '',
-            margin: visualSelection.computed?.margin || '',
-            borderRadius: visualSelection.computed?.borderRadius || '',
-            border: visualSelection.computed?.border || '',
-            opacity: visualSelection.computed?.opacity || '',
-        });
-    }, [visualSelection]);
+    }, [pendingFigmaExport, visualEditsEnabled, focusedArtifact?.id, visualXrayEnabled, postToFocusedIframe, startFigmaTreeRequest]);
 
     // Send X-ray toggle to iframe
     useEffect(() => {
@@ -378,7 +485,8 @@ export default function App() {
             if (visualSelection.artifactId) {
                 postToFocusedIframe({ type: 'flashui:clear-selection', artifactId: visualSelection.artifactId });
             }
-            setVisualSelection(null);
+            const timer = window.setTimeout(() => setVisualSelection(null), 0);
+            return () => window.clearTimeout(timer);
         }
     }, [mode, visualSelection, postToFocusedIframe]);
 
@@ -395,7 +503,7 @@ export default function App() {
         drawerIsOpen: drawerState.isOpen,
         dropdownOpen,
         themeDropdownOpen,
-        exportDropdownOpen,
+        exportDropdownOpen: false,
         focusedArtifactIndex,
         onCloseDrawer: () => setDrawerState((s) => ({ ...s, isOpen: false })),
         onCloseDropdown: () => setDropdownOpen(false),
@@ -412,66 +520,42 @@ export default function App() {
     useOutsideClickClose({
         dropdownOpen,
         themeDropdownOpen,
-        exportDropdownOpen,
+        exportDropdownOpen: false,
         closeDropdown: () => setDropdownOpen(false),
         closeThemeDropdown: () => setThemeDropdownOpen(false),
-        closeExportDropdown: () => setExportDropdownOpen(false),
+        closeExportDropdown: () => undefined,
     });
 
-    // Compress image for faster API calls
-    const compressImage = (file: File, maxSize = 1024, quality = 0.8): Promise<{ dataUrl: string; base64: string; mimeType: string }> => {
-        return new Promise((resolve, reject) => {
-            const img = new Image();
-            img.onload = () => {
-                const canvas = document.createElement('canvas');
-                let { width, height } = img;
-
-                // Resize if larger than maxSize
-                if (width > maxSize || height > maxSize) {
-                    if (width > height) {
-                        height = Math.round((height * maxSize) / width);
-                        width = maxSize;
-                    } else {
-                        width = Math.round((width * maxSize) / height);
-                        height = maxSize;
-                    }
-                }
-
-                canvas.width = width;
-                canvas.height = height;
-                const ctx = canvas.getContext('2d');
-                if (!ctx) { reject(new Error('Canvas failed')); return; }
-                ctx.drawImage(img, 0, 0, width, height);
-
-                const dataUrl = canvas.toDataURL('image/jpeg', quality);
-                const base64 = dataUrl.split(',')[1] || '';
-                resolve({ dataUrl, base64, mimeType: 'image/jpeg' });
-            };
-            img.onerror = () => reject(new Error('Image load failed'));
-            img.src = URL.createObjectURL(file);
-        });
-    };
-
     // Reference image handlers
-    const onReferenceFile = async (file: File | null) => {
-        if (!file) return;
-        if (!file.type.startsWith('image/')) { showToast('Please select an image'); return; }
-        const maxBytes = 20_000_000;
-        if (file.size > maxBytes) { showToast('Image too large (max 20MB)'); return; }
+    const referenceLimit = getImageModel(imageGenModel).maxReferences;
+    const onReferenceFiles = async (files: File[]) => {
+        if (files.length === 0) return;
+        const available = Math.max(0, referenceLimit - referenceImages.length);
+        const { accepted, rejected } = selectReferencesForModel(files, available);
+        if (rejected.length > 0) showToast(`${rejected.length} reference(s) exceed the ${referenceLimit}-image limit`);
+        if (accepted.length === 0) return;
 
-        try {
-            // Compress image to max 1024px, JPEG quality 0.8 for fast API calls
-            const { dataUrl, base64, mimeType } = await compressImage(file, 1024, 0.85);
-            const item = { id: generateId(), dataUrl, mimeType, base64, name: file.name || 'reference' };
-            setReferenceImages((prev) => [...prev, item].slice(0, 5));
-            showToast('Reference added');
-        } catch {
-            showToast('Failed to process image');
-        }
+        const results = await Promise.allSettled(accepted.map((file) => normalizeReferenceImage(file)));
+        const normalized = results.flatMap((result) => result.status === 'fulfilled' ? [result.value] : []);
+        const failed = results.length - normalized.length;
+        const additions: ReferenceImage[] = normalized.map((image) => ({
+            ...image,
+            id: generateId(),
+            role: 'style',
+        }));
+        setReferenceImages((current) => selectReferencesForModel([...current, ...additions], referenceLimit).accepted);
+        if (failed > 0) showToast(`${failed} image(s) could not be processed`);
+        else showToast(`${additions.length} reference${additions.length === 1 ? '' : 's'} added`);
     };
 
     const removeReference = (id: string) => {
         setReferenceImages((prev) => prev.filter((r) => r.id !== id));
+    };
+
+    const changeReferenceRole = (id: string, role: ReferenceRole) => {
+        setReferenceImages((current) => current.map((reference) => (
+            reference.id === id ? { ...reference, role } : reference
+        )));
     };
 
     // Copy helper
@@ -486,7 +570,11 @@ export default function App() {
         const trimmedInput = promptToUse.trim();
 
         if (!trimmedInput || isLoading) return;
-        lastPromptRef.current = trimmedInput; // Store for retry
+        if (referenceImages.length > 0 && !activeTextModel.supportsVision) {
+            showToast(`${activeTextModel.label} is text-only. Choose a vision model or remove the image references.`);
+            return;
+        }
+        setLastPrompt(trimmedInput);
         if (!manualPrompt) setInputValue('');
 
         if (!apiKey) {
@@ -508,6 +596,11 @@ export default function App() {
             styleName: 'Designing...',
             html: '',
             status: 'streaming',
+            phase: 'planning',
+            modelId: textModelId,
+            startedAt: baseTime,
+            attempts: 1,
+            viewportId: DEFAULT_VIEWPORT_ID,
         }));
 
         const newSession: Session = {
@@ -524,115 +617,59 @@ export default function App() {
         setIsNewDesignMode(false);
 
         try {
-            const ai = await createGenAI(apiKey);
+            const client = createTextClient({ modelId: textModelId, apiKey });
+            const theme = selectedTheme.id !== 'default'
+                ? `${selectedTheme.name}: ${selectedTheme.colors.join(', ')}. ${selectedTheme.description}`
+                : undefined;
+            const brief = createDesignBriefFromPrompt(trimmedInput, 'laptop', theme);
+            const references = toGeminiReferenceManifest(referenceImages);
 
-            const themeInstruction = selectedTheme.id !== 'default'
-                ? `Use the "${selectedTheme.name}" color theme with these colors: ${selectedTheme.colors.join(', ')}. ${selectedTheme.description}.`
-                : '';
-
-            const referenceInstruction = referenceImages.length > 0
-                ? `**REFERENCE IMAGES PROVIDED:** The user has attached ${referenceImages.length} reference image(s). These images serve TWO purposes:
-1. **Style Reference**: Analyze their visual style, colors, layout patterns, and aesthetic to inspire your design.
-2. **Content to Include**: If the image appears to be content (photo, logo, avatar, product image), include it directly in the design using a placeholder that represents where it would go.`
-                : '';
-
-            const stylePrompt = `Generate 3 distinct, highly evocative design directions for: "${trimmedInput}".
-${themeInstruction}
-${referenceInstruction}
-**STRICT IP SAFEGUARD:** Never use artist or brand names. Use physical and material metaphors.
-Return ONLY a raw JSON array of 3 creative names (e.g. ["Tactile Risograph Press", "Kinetic Silhouette Balance", "Primary Pigment Gridwork"]).`;
-
-            const styleContents: any[] = [{ role: 'user', parts: [{ text: stylePrompt }] }];
-            referenceImages.slice(0, 4).forEach((img) => {
-                if (img?.base64 && img?.mimeType) styleContents[0].parts.push({ inlineData: { mimeType: img.mimeType, data: img.base64 } });
-            });
-
-            const styleResponse = await ai.models.generateContent({
-                model: 'gemini-3-flash-preview',
-                contents: styleContents
-            });
-
-            let generatedStyles: string[] = [];
-            const styleText = styleResponse.text || '[]';
-            const jsonMatch = styleText.match(/\[[\s\S]*\]/);
-            if (jsonMatch) {
-                try {
-                    generatedStyles = JSON.parse(jsonMatch[0]);
-                } catch {
-                    // The fallback directions below keep generation usable.
-                }
+            let directions: DesignDirection[];
+            const planningController = new AbortController();
+            const forwardAbort = () => planningController.abort();
+            abortSignal.addEventListener('abort', forwardAbort, { once: true });
+            const planningTimeout = window.setTimeout(() => planningController.abort(), 12_000);
+            try {
+                directions = await client.planDirections(brief, references, planningController.signal);
+            } catch (error) {
+                if (abortSignal.aborted) throw error;
+                if (error instanceof ProviderRequestError) throw error;
+                directions = [...FALLBACK_DESIGN_DIRECTIONS];
+            } finally {
+                window.clearTimeout(planningTimeout);
+                abortSignal.removeEventListener('abort', forwardAbort);
             }
-            if (!generatedStyles || generatedStyles.length < 3) {
-                generatedStyles = ["Primary Pigment Gridwork", "Tactile Risograph Layering", "Kinetic Silhouette Balance"];
-            }
-            generatedStyles = generatedStyles.slice(0, 3);
 
+            const generationStartedAt = Date.now();
             setSessions(prev => prev.map(s => s.id !== sessionId ? s : {
                 ...s,
-                artifacts: s.artifacts.map((art, i) => ({ ...art, styleName: generatedStyles[i] }))
+                artifacts: s.artifacts.map((art, i) => ({
+                    ...art,
+                    styleName: directions[i].name,
+                    direction: directions[i],
+                    phase: 'generating',
+                    startedAt: generationStartedAt,
+                }))
             }));
 
-            const generateArtifact = async (artifact: Artifact, styleInstruction: string) => {
+            const generateArtifact = async (artifact: Artifact, direction: DesignDirection) => {
+                let accumulatedHtml = '';
                 try {
-                    const imagePlaceholders = referenceImages.slice(0, 4).map((_, i) => `__FLASHUI_IMAGE_${i + 1}__`);
-                    const wantsImageEmbedded = /\b(add|include|put|use|with|show)\s+(this|my|the)?\s*(image|photo|picture|logo|pic|avatar|icon)\b/i.test(trimmedInput)
-                        || /\b(my|this)\s*(image|photo|picture|logo|pic|avatar)\b/i.test(trimmedInput);
-                    const refImageInstruction = referenceImages.length > 0
-                        ? wantsImageEmbedded
-                            ? `**USER IMAGES:** The user wants their uploaded image(s) INCLUDED in the design. Use these EXACT placeholder values as img src:
-${imagePlaceholders.map((p, i) => `   - Image ${i + 1}: src="${p}"`).join('\n')}
-These will be replaced with actual images automatically.`
-                            : `**REFERENCE IMAGES:** The user provided ${referenceImages.length} reference image(s) for STYLE INSPIRATION ONLY. Analyze their visual style, colors, layout patterns, and typography. Apply this aesthetic to your design. Do NOT include the actual images in the output - just match their style.`
-                        : '';
-
-                    const prompt = `
-You are Flash UI. Create a stunning, high-fidelity UI component for: "${trimmedInput}".
-
-**CONCEPTUAL DIRECTION: ${styleInstruction}**
-${themeInstruction ? `**COLOR THEME: ${themeInstruction}**` : ''}
-${refImageInstruction}
-
-**VISUAL EXECUTION RULES:**
-1. **Materiality**: Use the specified metaphor to drive every CSS choice. (e.g. if Risograph, use \`feTurbulence\` for grain and \`mix-blend-mode: multiply\` for ink layering).
-2. **Typography**: Use high-quality web fonts. Pair a bold sans-serif with a refined monospace for data.
-3. **Motion**: Include subtle, high-performance CSS/JS animations (hover transitions, entry reveals).
-4. **IP SAFEGUARD**: No artist names or trademarks.
-5. **Layout**: Be bold with negative space and hierarchy. Avoid generic cards.
-${referenceImages.length > 0 ? '6. **REFERENCE MATCH**: Your design MUST reflect the style, colors, and aesthetic of the provided reference images.' : ''}
-
-Return ONLY RAW HTML. No markdown fences.
-          `.trim();
-
-                    const contents: any[] = [{ parts: [{ text: prompt }], role: "user" }];
-                    referenceImages.slice(0, 4).forEach((img) => {
-                        if (img?.base64 && img?.mimeType) contents[0].parts.push({ inlineData: { mimeType: img.mimeType, data: img.base64 } });
-                    });
-
-                    const responseStream = await ai.models.generateContentStream({
-                        model: 'gemini-3-flash-preview',
-                        contents,
-                    });
-
-                    let accumulatedHtml = '';
                     let lastUiUpdate = 0;
-                    for await (const chunk of responseStream) {
-                        // Check both abort signal and generation ID
+                    for await (const text of client.streamArtifact(brief, direction, references, abortSignal)) {
                         if (abortSignal.aborted || activeGenerationIdRef.current !== sessionId) return;
-                        const text = chunk.text;
-                        if (typeof text === 'string') {
-                            accumulatedHtml += text;
-                            const now = Date.now();
-                            if (now - lastUiUpdate > 50) {
-                                lastUiUpdate = now;
-                                setSessions(prev => prev.map(sess =>
-                                    sess.id === sessionId ? {
-                                        ...sess,
-                                        artifacts: sess.artifacts.map(art =>
-                                            art.id === artifact.id ? { ...art, html: accumulatedHtml } : art
-                                        )
-                                    } : sess
-                                ));
-                            }
+                        accumulatedHtml += text;
+                        const now = Date.now();
+                        if (now - lastUiUpdate > 50) {
+                            lastUiUpdate = now;
+                            setSessions(prev => prev.map(sess =>
+                                sess.id === sessionId ? {
+                                    ...sess,
+                                    artifacts: sess.artifacts.map(art =>
+                                        art.id === artifact.id ? { ...art, html: accumulatedHtml } : art
+                                    )
+                                } : sess
+                            ));
                         }
                     }
 
@@ -643,32 +680,42 @@ Return ONLY RAW HTML. No markdown fences.
                     if (finalHtml.endsWith('```')) finalHtml = finalHtml.substring(0, finalHtml.length - 3).trimEnd();
 
                     // Replace image placeholders with actual image data URLs
-                    referenceImages.slice(0, 4).forEach((img, i) => {
-                        const placeholder = `__FLASHUI_IMAGE_${i + 1}__`;
-                        finalHtml = finalHtml.split(placeholder).join(img.dataUrl);
+                    references.forEach((reference, index) => {
+                        if (!reference.placeholder) return;
+                        finalHtml = finalHtml.split(reference.placeholder).join(referenceImages[index].dataUrl);
                     });
+                    finalHtml = normalizeArtifactHtml(finalHtml, direction.name);
 
                     setSessions(prev => prev.map(sess =>
                         sess.id === sessionId ? {
                             ...sess,
                             artifacts: sess.artifacts.map(art =>
-                                art.id === artifact.id ? { ...art, html: finalHtml, status: finalHtml ? 'complete' : 'error' } : art
+                                art.id === artifact.id
+                                    ? finalHtml
+                                        ? { ...art, html: finalHtml, status: 'complete', phase: 'complete', finishedAt: Date.now(), error: undefined }
+                                        : { ...art, html: accumulatedHtml, status: 'error', phase: 'failed', finishedAt: Date.now(), error: `${activeTextModel.label} returned an empty artifact.` }
+                                    : art
                             )
                         } : sess
                     ));
-                } catch (e: any) {
+                } catch (error) {
+                    if (abortSignal.aborted || activeGenerationIdRef.current !== sessionId) return;
                     setSessions(prev => prev.map(sess =>
                         sess.id === sessionId ? {
                             ...sess,
                             artifacts: sess.artifacts.map(art =>
-                                art.id === artifact.id ? { ...art, html: `<div style="color: #ff6b6b; padding: 20px;">Error: ${e.message}</div>`, status: 'error' } : art
+                                art.id === artifact.id
+                                    ? { ...art, html: accumulatedHtml || art.html, status: 'error', phase: 'failed', finishedAt: Date.now(), error: generationFailureMessage(error) }
+                                    : art
                             )
                         } : sess
                     ));
                 }
             };
 
-            await Promise.all(placeholderArtifacts.map((art, i) => generateArtifact(art, generatedStyles[i])));
+            await Promise.allSettled(placeholderArtifacts.map((artifact, index) => (
+                generateArtifact(artifact, directions[index])
+            )));
 
         } catch (e: any) {
             handleApiError(e);
@@ -677,7 +724,7 @@ Return ONLY RAW HTML. No markdown fences.
                     ...sess,
                     artifacts: sess.artifacts.map(art => (
                         art.status === 'streaming'
-                            ? { ...art, html: `<div style="color: #ff6b6b; padding: 20px; font-family: system-ui;">Generation failed. Please try again.</div>`, status: 'error' as const }
+                            ? { ...art, status: 'error' as const, phase: 'failed' as const, finishedAt: Date.now(), error: generationFailureMessage(e) }
                             : art
                     ))
                 } : sess
@@ -690,7 +737,7 @@ Return ONLY RAW HTML. No markdown fences.
             }
             setTimeout(() => inputRef.current?.focus(), 100);
         }
-    }, [inputValue, isLoading, apiKey, sessions.length, referenceImages, selectedTheme, openApiKeyModal, handleApiError, setSessions, setCurrentSessionIndex]);
+    }, [inputValue, isLoading, apiKey, textModelId, activeTextModel.label, activeTextModel.supportsVision, sessions.length, referenceImages, selectedTheme, openApiKeyModal, handleApiError, setSessions, setCurrentSessionIndex, showToast]);
 
     const stopGeneration = () => {
         // Abort the controller first to stop network requests
@@ -707,13 +754,189 @@ Return ONLY RAW HTML. No markdown fences.
                 sess.id === generationId ? {
                     ...sess,
                     artifacts: sess.artifacts.map(a =>
-                        a.status === 'streaming' ? { ...a, status: 'error', html: a.html || '<div style="padding:16px;color:#a1a1aa;">Stopped.</div>' } : a
+                        a.status === 'streaming' ? { ...a, status: 'error', phase: 'stopped', finishedAt: Date.now(), error: 'Generation stopped. You can retry this direction.' } : a
                     )
                 } : sess
             ));
         }
         showToast('Stopped');
     };
+
+    const retryArtifact = useCallback(async (artifactId: string) => {
+        const session = sessions.find((candidate) => candidate.artifacts.some((artifact) => artifact.id === artifactId));
+        const artifactIndex = session?.artifacts.findIndex((artifact) => artifact.id === artifactId) ?? -1;
+        const artifact = artifactIndex >= 0 ? session?.artifacts[artifactIndex] : undefined;
+        if (!session || !artifact) return;
+        if (!apiKey) {
+            openApiKeyModal(activeTextModel.provider);
+            return;
+        }
+
+        abortControllerRef.current?.abort();
+        const controller = new AbortController();
+        abortControllerRef.current = controller;
+        activeGenerationIdRef.current = session.id;
+        setIsLoading(true);
+
+        const direction = artifact.direction || FALLBACK_DESIGN_DIRECTIONS[artifactIndex % FALLBACK_DESIGN_DIRECTIONS.length];
+        const previousHtml = artifact.html;
+        const startedAt = Date.now();
+        setSessions((current) => current.map((candidate) => candidate.id !== session.id ? candidate : {
+            ...candidate,
+            artifacts: candidate.artifacts.map((item) => item.id !== artifactId ? item : {
+                ...item,
+                styleName: direction.name,
+                direction,
+                modelId: textModelId,
+                status: 'streaming',
+                phase: 'generating',
+                html: '',
+                error: undefined,
+                startedAt,
+                finishedAt: undefined,
+                attempts: (item.attempts || 1) + 1,
+            }),
+        }));
+
+        let accumulatedHtml = '';
+        try {
+            const client = createTextClient({ modelId: textModelId, apiKey });
+            const theme = selectedTheme.id !== 'default'
+                ? `${selectedTheme.name}: ${selectedTheme.colors.join(', ')}. ${selectedTheme.description}`
+                : undefined;
+            const brief = createDesignBriefFromPrompt(session.prompt, 'laptop', theme);
+            const references = toGeminiReferenceManifest(referenceImages);
+            let lastUiUpdate = 0;
+            for await (const text of client.streamArtifact(brief, direction, references, controller.signal)) {
+                if (controller.signal.aborted || activeGenerationIdRef.current !== session.id) return;
+                accumulatedHtml += text;
+                const now = Date.now();
+                if (now - lastUiUpdate < 50) continue;
+                lastUiUpdate = now;
+                setSessions((current) => current.map((candidate) => candidate.id !== session.id ? candidate : {
+                    ...candidate,
+                    artifacts: candidate.artifacts.map((item) => item.id === artifactId ? { ...item, html: accumulatedHtml } : item),
+                }));
+            }
+
+            let finalHtml = accumulatedHtml.trim()
+                .replace(/^```html\s*/i, '')
+                .replace(/^```\s*/, '')
+                .replace(/```\s*$/, '');
+            references.forEach((reference, index) => {
+                if (reference.placeholder && referenceImages[index]) {
+                    finalHtml = finalHtml.split(reference.placeholder).join(referenceImages[index].dataUrl);
+                }
+            });
+            finalHtml = normalizeArtifactHtml(finalHtml, direction.name);
+            if (!finalHtml) throw new Error(`${activeTextModel.label} returned an empty artifact.`);
+
+            setSessions((current) => current.map((candidate) => candidate.id !== session.id ? candidate : {
+                ...candidate,
+                artifacts: candidate.artifacts.map((item) => item.id === artifactId ? {
+                    ...item,
+                    html: finalHtml,
+                    status: 'complete',
+                    phase: 'complete',
+                    finishedAt: Date.now(),
+                    error: undefined,
+                } : item),
+            }));
+            showToast(`${direction.name} finished`);
+        } catch (error) {
+            if (!controller.signal.aborted) {
+                setSessions((current) => current.map((candidate) => candidate.id !== session.id ? candidate : {
+                    ...candidate,
+                    artifacts: candidate.artifacts.map((item) => item.id === artifactId ? {
+                        ...item,
+                        html: accumulatedHtml || previousHtml,
+                        status: 'error',
+                        phase: 'failed',
+                        finishedAt: Date.now(),
+                        error: generationFailureMessage(error),
+                    } : item),
+                }));
+            }
+        } finally {
+            if (abortControllerRef.current === controller) abortControllerRef.current = null;
+            if (activeGenerationIdRef.current === session.id) activeGenerationIdRef.current = null;
+            setIsLoading(false);
+        }
+    }, [activeTextModel.label, activeTextModel.provider, apiKey, openApiKeyModal, referenceImages, selectedTheme, sessions, setSessions, showToast, textModelId]);
+
+    const repairResponsiveArtifact = useCallback(async (artifactId: string, overflowX: number) => {
+        const session = sessions.find((candidate) => candidate.artifacts.some((artifact) => artifact.id === artifactId));
+        const artifactIndex = session?.artifacts.findIndex((artifact) => artifact.id === artifactId) ?? -1;
+        const artifact = artifactIndex >= 0 ? session?.artifacts[artifactIndex] : undefined;
+        if (!session || !artifact) return;
+        if (!apiKey) {
+            openApiKeyModal(activeTextModel.provider);
+            return;
+        }
+
+        const viewport = getViewport(artifact.viewportId);
+        const direction = artifact.direction || FALLBACK_DESIGN_DIRECTIONS[artifactIndex % FALLBACK_DESIGN_DIRECTIONS.length];
+        const controller = new AbortController();
+        abortControllerRef.current?.abort();
+        abortControllerRef.current = controller;
+        activeGenerationIdRef.current = session.id;
+        setIsLoading(true);
+        setSessions((current) => current.map((candidate) => candidate.id !== session.id ? candidate : {
+            ...candidate,
+            artifacts: candidate.artifacts.map((item) => item.id === artifactId ? {
+                ...item,
+                status: 'streaming',
+                phase: 'generating',
+                error: undefined,
+                startedAt: Date.now(),
+                finishedAt: undefined,
+                attempts: (item.attempts || 1) + 1,
+            } : item),
+        }));
+
+        try {
+            const client = createTextClient({ modelId: textModelId, apiKey });
+            const brief = createDesignBriefFromPrompt(session.prompt, 'laptop');
+            const html = await client.generateVariation({
+                brief,
+                direction,
+                references: [],
+                currentHtml: artifact.html,
+                instruction: `Repair responsive layout at ${viewport.width} by ${viewport.height} CSS pixels. The measured page is ${overflowX}px too wide. Preserve content, visual identity, and interactions. Remove horizontal page overflow by making rigid grids, forms, navigation, tables, and media reflow within the viewport. Do not hide required content.`,
+            }, controller.signal);
+            const normalized = normalizeArtifactHtml(html, direction.name);
+            if (!normalized) throw new Error(`${activeTextModel.label} returned an empty responsive repair.`);
+            setSessions((current) => current.map((candidate) => candidate.id !== session.id ? candidate : {
+                ...candidate,
+                artifacts: candidate.artifacts.map((item) => item.id === artifactId ? {
+                    ...item,
+                    html: normalized,
+                    status: 'complete',
+                    phase: 'complete',
+                    finishedAt: Date.now(),
+                } : item),
+            }));
+            showToast(`Repaired for ${viewport.label}`);
+        } catch (error) {
+            if (!controller.signal.aborted) {
+                setSessions((current) => current.map((candidate) => candidate.id !== session.id ? candidate : {
+                    ...candidate,
+                    artifacts: candidate.artifacts.map((item) => item.id === artifactId ? {
+                        ...item,
+                        html: artifact.html,
+                        status: 'error',
+                        phase: 'failed',
+                        finishedAt: Date.now(),
+                        error: generationFailureMessage(error),
+                    } : item),
+                }));
+            }
+        } finally {
+            if (abortControllerRef.current === controller) abortControllerRef.current = null;
+            if (activeGenerationIdRef.current === session.id) activeGenerationIdRef.current = null;
+            setIsLoading(false);
+        }
+    }, [activeTextModel.label, activeTextModel.provider, apiKey, openApiKeyModal, sessions, setSessions, showToast, textModelId]);
 
     const handleSurpriseMe = () => {
         const currentPrompt = placeholders[placeholderIndex];
@@ -733,37 +956,50 @@ Return ONLY RAW HTML. No markdown fences.
 
     // Visual editing helpers
     const pushHistory = useCallback((artifactId: string, html: string) => {
-        const entry = historyRef.current.get(artifactId) || { past: [], future: [] };
-        entry.past.push(html);
-        if (entry.past.length > 25) entry.past.shift();
-        entry.future = [];
-        historyRef.current.set(artifactId, entry);
-    }, []);
+        setHistoryByArtifact((current) => {
+            const next = new Map(current);
+            const existing = current.get(artifactId);
+            const past = [...(existing?.past || []), html].slice(-25);
+            next.set(artifactId, { past, future: [] });
+            return next;
+        });
+    }, [setHistoryByArtifact]);
 
     const applyArtifactHtml = useCallback((artifactId: string, nextHtml: string) => {
         if (!currentSession) return;
         const current = currentSession.artifacts.find((a) => a.id === artifactId);
         if (!current) return;
+        const normalized = normalizeArtifactHtml(nextHtml, current.styleName);
+        if (!normalized) return;
         pushHistory(artifactId, current.html);
         setSessions((prev) =>
             prev.map((s) =>
                 s.id === currentSession.id
-                    ? { ...s, artifacts: s.artifacts.map((a) => (a.id === artifactId ? { ...a, html: nextHtml, status: 'complete' } : a)) }
+                    ? { ...s, artifacts: s.artifacts.map((a) => (a.id === artifactId ? { ...a, html: normalized, status: 'complete', phase: 'complete', error: undefined } : a)) }
                     : s
             )
         );
     }, [currentSession, pushHistory, setSessions]);
 
-    const canUndo = focusedArtifact ? (historyRef.current.get(focusedArtifact.id)?.past.length || 0) > 0 : false;
-    const canRedo = focusedArtifact ? (historyRef.current.get(focusedArtifact.id)?.future.length || 0) > 0 : false;
+    const focusedHistory = focusedArtifact ? historyByArtifact.get(focusedArtifact.id) : undefined;
+    const canUndo = Boolean(focusedHistory?.past.length);
+    const canRedo = Boolean(focusedHistory?.future.length);
 
     const undoVisual = () => {
         if (!focusedArtifact) return;
-        const entry = historyRef.current.get(focusedArtifact.id);
+        const entry = historyByArtifact.get(focusedArtifact.id);
         if (!entry || entry.past.length === 0) return;
-        const prevHtml = entry.past.pop() as string;
-        entry.future.push(focusedArtifact.html);
-        historyRef.current.set(focusedArtifact.id, entry);
+        const prevHtml = entry.past[entry.past.length - 1];
+        setHistoryByArtifact((current) => {
+            const next = new Map(current);
+            const latest = current.get(focusedArtifact.id);
+            if (!latest?.past.length) return current;
+            next.set(focusedArtifact.id, {
+                past: latest.past.slice(0, -1),
+                future: [...latest.future, focusedArtifact.html],
+            });
+            return next;
+        });
         setSessions((prev) =>
             prev.map((s) =>
                 s.id === currentSession?.id
@@ -775,11 +1011,19 @@ Return ONLY RAW HTML. No markdown fences.
 
     const redoVisual = () => {
         if (!focusedArtifact) return;
-        const entry = historyRef.current.get(focusedArtifact.id);
+        const entry = historyByArtifact.get(focusedArtifact.id);
         if (!entry || entry.future.length === 0) return;
-        const nextHtml = entry.future.pop() as string;
-        entry.past.push(focusedArtifact.html);
-        historyRef.current.set(focusedArtifact.id, entry);
+        const nextHtml = entry.future[entry.future.length - 1];
+        setHistoryByArtifact((current) => {
+            const next = new Map(current);
+            const latest = current.get(focusedArtifact.id);
+            if (!latest?.future.length) return current;
+            next.set(focusedArtifact.id, {
+                past: [...latest.past, focusedArtifact.html].slice(-25),
+                future: latest.future.slice(0, -1),
+            });
+            return next;
+        });
         setSessions((prev) =>
             prev.map((s) =>
                 s.id === currentSession?.id
@@ -804,7 +1048,9 @@ Return ONLY RAW HTML. No markdown fences.
         const updated = setTextById(focusedArtifact.html, visualSelection.flashId, visualEditDraft.textContent);
         if (!updated) return showToast('Could not apply');
         applyArtifactHtml(focusedArtifact.id, updated);
-        showToast('Applied');
+        setVisualSelection(null);
+        postToFocusedIframe({ type: 'flashui:clear-selection', artifactId: focusedArtifact.id });
+        showToast('Text applied to the preview and exports');
     };
 
     const applyDraftStyles = () => {
@@ -822,7 +1068,9 @@ Return ONLY RAW HTML. No markdown fences.
         });
         if (!updated) return showToast('Could not apply');
         applyArtifactHtml(focusedArtifact.id, updated);
-        showToast('Applied');
+        setVisualSelection(null);
+        postToFocusedIframe({ type: 'flashui:clear-selection', artifactId: focusedArtifact.id });
+        showToast('Styles applied to the preview and exports');
     };
 
     const runVisualAiEdit = async () => {
@@ -834,33 +1082,19 @@ Return ONLY RAW HTML. No markdown fences.
             return;
         }
         setIsLoading(true);
+        const controller = new AbortController();
+        abortControllerRef.current = controller;
         try {
-            const ai = await createGenAI(apiKey);
-
-            const prompt = `You are Flash UI. The user selected a specific element and wants to edit ONLY that element.
-Return ONLY raw JSON: { "ops": [ ... ] }
-Allowed ops for id "${visualSelection.flashId}":
-1) { "type": "setText", "id": "...", "text": "..." }
-2) { "type": "setStyle", "id": "...", "style": { "color": "...", "background-color": "...", "font-size": "...", "padding": "...", "margin": "...", "border-radius": "..." } }
-3) { "type": "replaceOuterHTML", "id": "...", "outerHTML": "..." }
-4) { "type": "delete", "id": "..." }
-User instruction: ${instruction}
-Selected element: ${visualSelection.outerHTML}`;
-
-            const response = await ai.models.generateContent({
-                model: 'gemini-3-flash-preview',
-                contents: [{ role: 'user', parts: [{ text: prompt }] }],
-            });
-
-            const text = (response.text || '').trim();
-            const jsonMatch = text.match(/\{[\s\S]*\}/);
-            if (!jsonMatch) { showToast('AI returned invalid JSON'); return; }
-            const parsed = JSON.parse(jsonMatch[0]) as any;
-            const ops = Array.isArray(parsed?.ops) ? parsed.ops : [];
+            const client = createTextClient({ modelId: textModelId, apiKey });
+            const { ops } = await client.editArtifact({
+                selectedId: visualSelection.flashId,
+                selectedOuterHtml: visualSelection.outerHTML,
+                instruction,
+            }, controller.signal);
             if (ops.length === 0) { showToast('No ops returned'); return; }
 
             let updatedHtml = focusedArtifact.html;
-            const allowedStyleKeys = new Set(['color', 'background-color', 'font-size', 'padding', 'margin', 'border-radius']);
+            const allowedStyleKeys = new Set(['color', 'background-color', 'font-size', 'font-weight', 'padding', 'margin', 'border-radius', 'border', 'opacity']);
 
             for (const op of ops) {
                 if (!op || typeof op !== 'object') continue;
@@ -891,8 +1125,9 @@ Selected element: ${visualSelection.outerHTML}`;
             setVisualAiPrompt('');
             showToast('Applied AI edit');
         } catch (e: any) {
-            handleApiError(e);
+            if (!controller.signal.aborted) handleApiError(e);
         } finally {
+            if (abortControllerRef.current === controller) abortControllerRef.current = null;
             setIsLoading(false);
         }
     };
@@ -931,25 +1166,23 @@ Selected element: ${visualSelection.outerHTML}`;
             return;
         }
         setIsLoading(true);
+        const controller = new AbortController();
+        abortControllerRef.current = controller;
         try {
-            const ai = await createGenAI(apiKey);
-
-            const prompt = `You are Flash UI. Take this existing HTML and ${chip.prompt}.
-Keep the same overall structure but apply the style transformation.
-Return ONLY the modified RAW HTML. No markdown fences. No explanations.
-
-Original HTML:
-${artifact.html}`;
-
-            const response = await ai.models.generateContent({
-                model: 'gemini-3-flash-preview',
-                contents: [{ role: 'user', parts: [{ text: prompt }] }],
-            });
-
-            let newHtml = (response.text || '').trim();
-            if (newHtml.startsWith('```html')) newHtml = newHtml.substring(7).trimStart();
-            if (newHtml.startsWith('```')) newHtml = newHtml.substring(3).trimStart();
-            if (newHtml.endsWith('```')) newHtml = newHtml.substring(0, newHtml.length - 3).trimEnd();
+            const client = createTextClient({ modelId: textModelId, apiKey });
+            const brief = createDesignBriefFromPrompt(currentSession.prompt);
+            const direction: DesignDirection = {
+                ...FALLBACK_DESIGN_DIRECTIONS[0],
+                name: artifact.styleName,
+                rationale: `Preserve the existing ${artifact.styleName} direction while applying the requested refinement.`,
+            };
+            const newHtml = await client.generateVariation({
+                brief,
+                direction,
+                references: [],
+                currentHtml: artifact.html,
+                instruction: chip.prompt,
+            }, controller.signal);
 
             if (newHtml && newHtml !== artifact.html) {
                 applyArtifactHtml(artifact.id, newHtml);
@@ -958,8 +1191,9 @@ ${artifact.html}`;
                 showToast('No changes applied');
             }
         } catch (e: any) {
-            handleApiError(e);
+            if (!controller.signal.aborted) handleApiError(e);
         } finally {
+            if (abortControllerRef.current === controller) abortControllerRef.current = null;
             setIsLoading(false);
         }
     };
@@ -1023,29 +1257,23 @@ ${artifact.html}`;
         const prompt = imageGenPrompt.trim();
         if (!prompt || isImageLoading) return;
 
-        if (!apiKey) {
-            openApiKeyModal();
+        const googleApiKey = getKey('google');
+        if (!googleApiKey) {
+            openApiKeyModal('google');
             return;
         }
 
         setImageGenError(null);
         setIsImageLoading(true);
+        const controller = new AbortController();
         try {
-            const ai = await createGenAI(apiKey);
-
-            const config: any = {
-                responseModalities: ['TEXT', 'IMAGE'],
-                imageConfig: {
-                    aspectRatio: imageGenAspectRatio,
-                    ...(imageGenModel === 'gemini-3-pro-image-preview' ? { imageSize: imageGenResolution } : {}),
-                },
-            };
-
-            const resp = await ai.models.generateContent({
+            const client = createGeminiClient(googleApiKey);
+            const resp = await client.generateImage({
                 model: imageGenModel,
-                contents: [{ role: 'user', parts: [{ text: prompt }] }],
-                config,
-            });
+                prompt,
+                aspectRatio: imageGenAspectRatio,
+                imageSize: imageGenResolution,
+            }, controller.signal);
 
             const images = extractInlineImages(resp);
             if (images.length === 0) {
@@ -1054,25 +1282,25 @@ ${artifact.html}`;
             }
 
             const createdAt = Date.now();
-            setGeneratedImages((prev) => ([
-                ...prev,
-                ...images.map((img) => {
-                    const id = generateId();
-                    return {
-                        id,
-                        dataUrl: `data:${img.mimeType};base64,${img.data}`,
-                        mimeType: img.mimeType,
-                        base64: img.data,
-                        prompt,
-                        model: imageGenModel,
-                        createdAt,
-                    };
-                }),
-            ]));
-            showToast('Image generated');
+            const additions: GeneratedImage[] = images.map((img) => ({
+                id: generateId(),
+                dataUrl: `data:${img.mimeType};base64,${img.data}`,
+                mimeType: img.mimeType,
+                base64: img.data,
+                prompt,
+                model: imageGenModel,
+                createdAt,
+            }));
+            const bounded = appendImagesWithinBudget(generatedImages, additions, {
+                maxCount: 20,
+                maxEncodedBytes: 40 * 1024 * 1024,
+            });
+            setGeneratedImages(bounded.items);
+            showToast(bounded.evicted.length
+                ? `Image generated; removed ${bounded.evicted.length} older image${bounded.evicted.length === 1 ? '' : 's'}`
+                : 'Image generated');
         } catch (e: any) {
-            console.error('Image generation failed', e);
-            const msg = String(e?.message || e || 'Unknown error');
+            const msg = String(e?.message || 'Image generation failed. Please try again.');
             setImageGenError(msg);
         } finally {
             setIsImageLoading(false);
@@ -1080,10 +1308,18 @@ ${artifact.html}`;
     };
 
     const useGeneratedImageAsReference = (img: Pick<GeneratedImage, 'dataUrl' | 'mimeType' | 'base64'>) => {
-        setReferenceImages((prev) => {
-            const next = [...prev, { id: generateId(), dataUrl: img.dataUrl, mimeType: img.mimeType, base64: img.base64, name: 'generated' }];
-            return next.slice(-5);
-        });
+        if (referenceImages.length >= referenceLimit) {
+            showToast(`Reference limit reached (${referenceLimit})`);
+            return;
+        }
+        setReferenceImages((current) => [...current, {
+            id: generateId(),
+            dataUrl: img.dataUrl,
+            mimeType: img.mimeType,
+            base64: img.base64,
+            name: `generated-reference-${current.length + 1}`,
+            role: 'both',
+        }]);
         showToast('Added as reference');
     };
 
@@ -1109,6 +1345,34 @@ ${artifact.html}`;
         showToast(isFocusedFavorite ? 'Removed favorite' : 'Saved favorite');
     };
 
+    const setArtifactViewport = (viewportId: PreviewViewportId) => {
+        if (!currentSession || !focusedArtifact) return;
+        setSessions((current) => current.map((session) => (
+            session.id === currentSession.id
+                ? {
+                    ...session,
+                    artifacts: session.artifacts.map((artifact) => (
+                        artifact.id === focusedArtifact.id ? { ...artifact, viewportId } : artifact
+                    )),
+                }
+                : session
+        )));
+    };
+
+    const downloadFocusedPng = async () => {
+        if (!focusedArtifact || focusedArtifact.status !== 'complete') return;
+        try {
+            const result = await captureArtifactPng({
+                html: focusedArtifact.html,
+                viewportId: focusedArtifact.viewportId || DEFAULT_VIEWPORT_ID,
+                filename: `gemui-${focusedArtifact.viewportId || DEFAULT_VIEWPORT_ID}.png`,
+            });
+            showToast(result.warnings.length ? `PNG downloaded with ${result.warnings.length} fidelity warning(s)` : 'PNG downloaded');
+        } catch (error) {
+            showToast(error instanceof Error ? error.message : 'PNG capture failed');
+        }
+    };
+
     // New design handler
     const handleNewDesign = () => {
         // Keep existing sessions (history), but start a fresh "page" state.
@@ -1121,21 +1385,83 @@ ${artifact.html}`;
         setReferenceImages([]);
         setShowStyleChips(false);
         setDropdownOpen(false);
-        setExportDropdownOpen(false);
         setThemeDropdownOpen(false);
         setDrawerState((s) => ({ ...s, isOpen: false }));
         setTimeout(() => inputRef.current?.focus(), 100);
     };
 
+    const confirmDestructiveAction = async () => {
+        const action = pendingDestructiveAction;
+        if (!action) return;
+        setPendingDestructiveAction(null);
+        if (action.kind === 'delete-session' && action.sessionId) {
+            deleteSession(action.sessionId);
+            setDrawerState({ isOpen: true, mode: 'history', title: 'History', data: null });
+            showToast('Project deleted');
+            return;
+        }
+        const cleared = await clearAllSessions();
+        setHistoryByArtifact(new Map());
+        setDrawerState((state) => ({ ...state, isOpen: false }));
+        if (action.kind === 'wipe-all') {
+            if (!cleared) return;
+            wipeAllData();
+            window.location.reload();
+            return;
+        }
+        showToast('All projects cleared');
+    };
+
+    const confirmationCopy = pendingDestructiveAction?.kind === 'wipe-all'
+        ? {
+            title: 'Wipe all GEMUI data?',
+            description: 'This removes your API key, consent choice, and every locally saved GEMUI project from this browser.',
+            confirmLabel: 'Wipe all data',
+        }
+        : pendingDestructiveAction?.kind === 'clear-history'
+            ? {
+                title: 'Clear all projects?',
+                description: 'Every locally saved project and its generated artifacts will be removed from this browser.',
+                confirmLabel: 'Clear all projects',
+            }
+            : {
+                title: 'Delete this project?',
+                description: 'This project and all of its generated directions will be removed from this browser.',
+                confirmLabel: 'Delete project',
+            };
+
+    const cancelDestructiveAction = () => {
+        const returnToHistory = pendingDestructiveAction?.kind === 'clear-history'
+            || pendingDestructiveAction?.kind === 'delete-session';
+        setPendingDestructiveAction(null);
+        if (returnToHistory) setDrawerState({ isOpen: true, mode: 'history', title: 'History', data: null });
+    };
+
     const isLoadingDrawer = isLoadingVariations && drawerState.mode === 'variations' && variationSuggestions.length === 0 && componentVariations.length === 0;
+
+    if (sharedPresentation) {
+        return (
+            <main className="shared-presentation" aria-label={sharedPresentation.styleName || 'Shared GEMUI design'}>
+                <iframe
+                    srcDoc={buildPreviewDocument(sharedPresentation.html)}
+                    title={sharedPresentation.styleName || 'Shared GEMUI design'}
+                    sandbox="allow-scripts"
+                    referrerPolicy="no-referrer"
+                />
+                {sharedPresentation.includePrompt && sharedPresentation.prompt && (
+                    <div className="shared-presentation-caption">{sharedPresentation.prompt}</div>
+                )}
+            </main>
+        );
+    }
 
     return (
         <>
-            <Toast message={toastMessage} />
+            <Toast message={persistenceError || toastMessage} />
 
             <Header
                 hasStarted={hasStarted}
-                hasApiKey={hasApiKey}
+                hasApiKey={hasAnyKey}
                 showApiKeyButton={focusedArtifactIndex === null}
                 onNewDesign={handleNewDesign}
                 onShowHistory={handleShowHistory}
@@ -1165,13 +1491,15 @@ ${artifact.html}`;
                     showToast('API key removed');
                 }}
                 onWipeAll={() => {
-                    wipeAllData();
-                    showToast('All data cleared');
-                    window.location.reload();
+                    closeApiKeyModal();
+                    setPendingDestructiveAction({ kind: 'wipe-all' });
                 }}
-                hasExistingKey={hasApiKey}
+                hasExistingKey={Boolean(getKey(apiKeyProvider))}
                 isValidating={isValidatingApiKey}
                 validationError={apiKeyValidationError}
+                provider={apiKeyProvider}
+                connectedProviders={connectedProviders}
+                onProviderChange={setApiKeyProvider}
             />
 
             <ErrorModal
@@ -1179,9 +1507,9 @@ ${artifact.html}`;
                 onClose={hideError}
                 onChangeApiKey={() => {
                     hideError();
-                    openApiKeyModal(apiKey);
+                    openApiKeyModal(activeTextModel.provider);
                 }}
-                onRetry={lastPromptRef.current ? () => handleSendMessage(lastPromptRef.current) : undefined}
+                onRetry={lastPrompt ? () => handleSendMessage(lastPrompt) : undefined}
             />
 
             <KeyboardShortcutsModal
@@ -1189,32 +1517,66 @@ ${artifact.html}`;
                 onClose={() => setShowShortcutsModal(false)}
             />
 
-            {previewImage && (
-                <div className="modal-overlay" onClick={() => setPreviewImage(null)}>
-                    <div className="image-preview-modal" onClick={(e) => e.stopPropagation()}>
-                        <button className="modal-close" onClick={() => setPreviewImage(null)}>×</button>
+            <ConfirmDialog
+                isOpen={pendingDestructiveAction !== null}
+                {...confirmationCopy}
+                onCancel={cancelDestructiveAction}
+                onConfirm={() => void confirmDestructiveAction()}
+            />
+
+            <Dialog
+                isOpen={previewImage !== null}
+                title={previewImage?.name || 'Image preview'}
+                onClose={() => setPreviewImage(null)}
+                contentClassName="modal-content image-preview-modal"
+            >
+                {previewImage && (
+                    <>
                         <img src={previewImage.dataUrl} alt={previewImage.name} />
                         <div className="image-preview-name">{previewImage.name}</div>
-                    </div>
-                </div>
-            )}
+                    </>
+                )}
+            </Dialog>
 
-            {sharePreview && (
-                <div className="modal-overlay">
-                    <div className="share-preview-modal">
+            <Dialog
+                isOpen={sharePreview !== null}
+                title="Share design"
+                onClose={() => setSharePreview(null)}
+                contentClassName="modal-content share-preview-modal"
+            >
+                {sharePreview && (
+                    <>
                         <div className="share-preview-card">
                             <div className="share-preview-iframe">
-                                <iframe srcDoc={sharePreview.html} title="Share preview" sandbox="allow-scripts" />
+                                <iframe srcDoc={buildPreviewDocument(sharePreview.html)} title="Share preview" sandbox="allow-scripts" referrerPolicy="no-referrer" />
                             </div>
                             <div className="share-preview-info">
                                 <div className="share-preview-style">{sharePreview.styleName}</div>
                                 <div className="share-preview-prompt">{sharePreview.prompt}</div>
                             </div>
                         </div>
+                        <fieldset className="share-options">
+                            <legend>Link experience</legend>
+                            <label>
+                                <input type="radio" name="share-mode" checked={shareMode === 'clean'} onChange={() => setShareMode('clean')} />
+                                <span><strong>Clean presentation</strong><small>Only the design, with no editor controls or close button.</small></span>
+                            </label>
+                            <label>
+                                <input type="radio" name="share-mode" checked={shareMode === 'editable'} onChange={() => setShareMode('editable')} />
+                                <span><strong>Editable copy</strong><small>Loads the design into GEMUI so the recipient can continue.</small></span>
+                            </label>
+                            <label className="share-prompt-option">
+                                <input type="checkbox" checked={shareIncludePrompt} onChange={(event) => setShareIncludePrompt(event.target.checked)} />
+                                Include the original prompt in the link
+                            </label>
+                        </fieldset>
                         <button
                             className="share-copy-btn"
                             onClick={async () => {
-                                const url = generateShareUrl(sharePreview.html, sharePreview.styleName, sharePreview.prompt);
+                                const url = generateShareUrl(sharePreview.html, sharePreview.styleName, sharePreview.prompt, {
+                                    mode: shareMode,
+                                    includePrompt: shareIncludePrompt,
+                                });
                                 await copyToClipboard(url);
                                 showToast('Link copied!');
                                 setSharePreview(null);
@@ -1222,9 +1584,9 @@ ${artifact.html}`;
                         >
                             Copy Share Link
                         </button>
-                    </div>
-                </div>
-            )}
+                    </>
+                )}
+            </Dialog>
 
             <SideDrawer
                 isOpen={drawerState.isOpen}
@@ -1278,12 +1640,12 @@ ${artifact.html}`;
                             <>
                                 <div className="variations-grid">
                                     {componentVariations.map((v, i) => (
-                                        <div key={i} className="variation-card" onClick={() => applyVariation(v.html)}>
+                                        <button type="button" key={i} className="variation-card" onClick={() => applyVariation(v.html)}>
                                             <div className="variation-preview">
-                                                <iframe srcDoc={v.html} title={v.name} sandbox="allow-scripts" referrerPolicy="no-referrer" />
+                                                <iframe srcDoc={buildPreviewDocument(v.html)} title={v.name} sandbox="allow-scripts" referrerPolicy="no-referrer" />
                                             </div>
                                             <div className="variation-label">{v.name}</div>
-                                        </div>
+                                        </button>
                                     ))}
                                 </div>
                                 <button
@@ -1306,20 +1668,19 @@ ${artifact.html}`;
                                 <div className="history-toolbar">
                                     <input
                                         className="history-search"
+                                        aria-label="Search saved projects"
                                         value={historyQuery}
                                         onChange={(e) => setHistoryQuery(e.target.value)}
                                         placeholder="Search prompts…"
                                     />
-                                    <button className={`chip ${favoritesOnly ? 'active' : ''}`} onClick={() => setFavoritesOnly((v) => !v)}>
+                                    <button className={`chip ${favoritesOnly ? 'active' : ''}`} onClick={() => setFavoritesOnly((v) => !v)} aria-pressed={favoritesOnly}>
                                         <StarIcon filled={favoritesOnly} /> Favorites
                                     </button>
                                 </div>
                                 <div className="history-actions">
                                     <button onClick={() => {
-                                        clearAllSessions();
-                                        historyRef.current.clear();
-                                        setDrawerState(s => ({ ...s, isOpen: false }));
-                                        showToast('Cleared');
+                                        setDrawerState((state) => ({ ...state, isOpen: false }));
+                                        setPendingDestructiveAction({ kind: 'clear-history' });
                                     }}>
                                         Clear all
                                     </button>
@@ -1357,9 +1718,10 @@ ${artifact.html}`;
                                                     className="history-delete-btn"
                                                     onClick={(e) => {
                                                         e.stopPropagation();
-                                                        deleteSession(s.id);
-                                                        showToast('Session deleted');
+                                                        setDrawerState((state) => ({ ...state, isOpen: false }));
+                                                        setPendingDestructiveAction({ kind: 'delete-session', sessionId: s.id });
                                                     }}
+                                                    aria-label={`Delete project: ${s.prompt}`}
                                                     title="Delete session"
                                                 >
                                                     ×
@@ -1393,6 +1755,56 @@ ${artifact.html}`;
                     />
                 )}
 
+                {drawerState.mode === 'export' && (
+                    <ExportSheet
+                        disabled={!focusedArtifact || focusedArtifact.status !== 'complete'}
+                        onDownloadHtml={() => focusedArtifact && downloadHtml('gemui-export.html', focusedArtifact.html)}
+                        onDownloadZip={async () => {
+                            if (!currentSession) return;
+                            try {
+                                await downloadBatchAsZip(
+                                    currentSession.artifacts.filter((artifact) => artifact.status === 'complete' && artifact.html),
+                                    currentSession.prompt,
+                                );
+                                showToast('ZIP downloaded');
+                            } catch {
+                                showToast('ZIP export failed');
+                            }
+                        }}
+                        onDownloadPng={() => void downloadFocusedPng()}
+                        onOpenCodeSandbox={() => focusedArtifact && openInCodeSandbox(focusedArtifact.html)}
+                        onOpenStackBlitz={() => focusedArtifact && openInStackBlitz(focusedArtifact.html)}
+                        onDownloadTokens={() => {
+                            if (!focusedArtifact) return;
+                            downloadTokensAsJson(analyzeArtifactHtml(focusedArtifact.html).tokens);
+                            showToast('Design tokens downloaded');
+                        }}
+                        onShareLink={() => {
+                            if (!focusedArtifact || !currentSession) return;
+                            setSharePreview({
+                                html: focusedArtifact.html,
+                                prompt: currentSession.prompt,
+                                styleName: focusedArtifact.styleName,
+                            });
+                        }}
+                        onExperimentalExport={(id) => {
+                            if (!focusedArtifact) return;
+                            const converters = {
+                                react: convertToReact,
+                                vue: convertToVue,
+                                tailwind: convertToTailwind,
+                                shadcn: convertToShadcn,
+                                mui: convertToMUI,
+                                chakra: convertToChakra,
+                            };
+                            const result = converters[id](focusedArtifact.html);
+                            setExperimentalExportWarnings(result.warnings);
+                            void copyText(result.code, `Experimental ${id} export copied; review ${result.warnings.length} warning(s)`);
+                        }}
+                        warnings={experimentalExportWarnings}
+                    />
+                )}
+
                 {drawerState.mode === 'inspect' && (
                     <div>
                         {(() => {
@@ -1413,7 +1825,55 @@ ${artifact.html}`;
                                                 <div className="inspect-label">Typography</div>
                                                 <div className="token-list">{analysis.tokens.fontFamilies.map((f) => <code key={f}>{f}</code>)}</div>
                                             </div>
+                                            <div className="inspect-card">
+                                                <div className="inspect-label">Type sizes</div>
+                                                <div className="token-list">{analysis.tokens.fontSizes.map((value) => <code key={value}>{value}</code>)}</div>
+                                            </div>
+                                            <div className="inspect-card">
+                                                <div className="inspect-label">Radii &amp; shadows</div>
+                                                <div className="token-list">
+                                                    {[...analysis.tokens.radii, ...analysis.tokens.shadows].map((value) => <code key={value}>{value}</code>)}
+                                                </div>
+                                            </div>
                                         </div>
+                                    </div>
+                                    <div className="inspect-section">
+                                        <div className="inspect-title">Accessibility</div>
+                                        <div className="inspect-kv"><span>Document language</span><strong>{analysis.a11y.missingLang ? 'Missing' : 'Present'}</strong></div>
+                                        <div className="inspect-kv"><span>Images missing alt</span><strong>{analysis.a11y.imagesMissingAlt}</strong></div>
+                                        <div className="inspect-kv"><span>Controls missing labels</span><strong>{analysis.a11y.inputsMissingLabel}</strong></div>
+                                        <div className="inspect-kv"><span>Unnamed buttons</span><strong>{analysis.a11y.buttonsMissingText}</strong></div>
+                                    </div>
+                                    <div className="inspect-section">
+                                        <div className="inspect-title">Resources &amp; behavior</div>
+                                        <div className="inspect-kv"><span>Scripts</span><strong>{analysis.resources.hasScriptTag ? 'Present' : 'None'}</strong></div>
+                                        <div className="inspect-kv"><span>Forms</span><strong>{analysis.resources.hasForms ? 'Present (blocked in preview)' : 'None'}</strong></div>
+                                        <div className="inspect-card">
+                                            <div className="inspect-label">External hosts</div>
+                                            <div className="token-list">
+                                                {analysis.resources.externalHosts.length
+                                                    ? analysis.resources.externalHosts.map((host) => <code key={host}>{host}</code>)
+                                                    : <span className="drawer-hint">None</span>}
+                                            </div>
+                                        </div>
+                                    </div>
+                                    <div className="inspect-section">
+                                        <div className="inspect-title">Validation &amp; export warnings</div>
+                                        {analysis.validation.findings.length ? (
+                                            <div className="inspect-findings">
+                                                {analysis.validation.findings.map((finding, index) => (
+                                                    <div key={`${finding.code}-${index}`} className={`inspect-finding ${finding.severity}`}>
+                                                        <strong>{finding.severity}</strong>
+                                                        <span>{finding.message}</span>
+                                                    </div>
+                                                ))}
+                                            </div>
+                                        ) : (
+                                            <div className="inspect-ok">No validation findings.</div>
+                                        )}
+                                        {(analysis.resources.hasScriptTag || analysis.resources.hasForms || analysis.resources.externalHosts.length > 0) && (
+                                            <p className="drawer-hint">Downloaded HTML is unsandboxed. Review scripts, forms, and external hosts before publishing it.</p>
+                                        )}
                                     </div>
                                     <div className="drawer-actions">
                                         <button className="drawer-btn" onClick={() => downloadHtml('artifact.html', artifact.html)}><DownloadIcon /> Download HTML</button>
@@ -1446,7 +1906,7 @@ ${artifact.html}`;
                 onToggleXray={() => setVisualXrayEnabled(v => !v)}
             />
 
-            <div className="immersive-app">
+            <main className="immersive-app">
                 <DottedGlowBackground
                     gap={24}
                     radius={1.5}
@@ -1474,7 +1934,7 @@ ${artifact.html}`;
                             <div key={session.id} className={`session-group ${positionClass}`}>
                                 <div className="artifact-grid" ref={sIndex === currentSessionIndex ? gridScrollRef : null}>
                                     {session.artifacts.map((artifact, aIndex) => {
-                                        const isFocused = focusedArtifactIndex === aIndex;
+                                        const isFocused = sIndex === currentSessionIndex && focusedArtifactIndex === aIndex;
                                         return (
                                             <ArtifactCard
                                                 key={artifact.id}
@@ -1482,6 +1942,8 @@ ${artifact.html}`;
                                                 artifactIndex={aIndex}
                                                 isFocused={isFocused}
                                                 onFocusIndex={focusArtifactByIndex}
+                                                onRetry={retryArtifact}
+                                                onRepairResponsive={repairResponsiveArtifact}
                                                 srcDocOverride={
                                                     (visualEditsEnabled || pendingFigmaExport) && isFocused
                                                         ? injectVisualEditor(artifact.html, artifact.id)
@@ -1495,120 +1957,33 @@ ${artifact.html}`;
                         );
                     })}
 
+                    {focusedArtifact && (
+                        <ViewportSelector
+                            value={focusedArtifact.viewportId || DEFAULT_VIEWPORT_ID}
+                            onChange={setArtifactViewport}
+                            disabled={isLoading || focusedArtifact.status !== 'complete'}
+                        />
+                    )}
+
                     <ActionMenu
                         isVisualMode={mode === 'visual'}
                         showStyleChips={showStyleChips}
                         isFavorite={isFocusedFavorite}
-                        exportDropdownOpen={exportDropdownOpen}
                         moreDropdownOpen={dropdownOpen}
                         onGridView={() => setFocusedArtifactIndex(null)}
                         onToggleVisualMode={() => mode === 'visual' ? setMode('chat') : handleEnterVisualMode()}
                         onToggleStyleChips={() => setShowStyleChips(!showStyleChips)}
                         onToggleFavorite={toggleFavorite}
-                        onToggleExportDropdown={() => setExportDropdownOpen(!exportDropdownOpen)}
+                        onOpenExport={() => {
+                            setDrawerState({ isOpen: true, mode: 'export', title: 'Export', data: null });
+                        }}
                         onToggleMoreDropdown={() => setDropdownOpen(!dropdownOpen)}
-                        onCopyHtml={() => {
-                            if (focusedArtifact) copyText(focusedArtifact.html, 'HTML copied');
-                            setExportDropdownOpen(false);
-                        }}
-                        onCopyReact={() => {
-                            if (focusedArtifact) copyText(convertToReact(focusedArtifact.html), 'React component copied');
-                            setExportDropdownOpen(false);
-                        }}
-                        onCopyVue={() => {
-                            if (focusedArtifact) copyText(convertToVue(focusedArtifact.html), 'Vue component copied');
-                            setExportDropdownOpen(false);
-                        }}
-                        onCopyTailwind={() => {
-                            if (focusedArtifact) copyText(convertToTailwind(focusedArtifact.html), 'Tailwind code copied');
-                            setExportDropdownOpen(false);
-                        }}
-                        onCopyShadcn={() => {
-                            if (focusedArtifact) copyText(convertToShadcn(focusedArtifact.html), 'shadcn/ui component copied');
-                            setExportDropdownOpen(false);
-                        }}
-                        onCopyMUI={() => {
-                            if (focusedArtifact) copyText(convertToMUI(focusedArtifact.html), 'Material UI component copied');
-                            setExportDropdownOpen(false);
-                        }}
-                        onCopyChakra={() => {
-                            if (focusedArtifact) copyText(convertToChakra(focusedArtifact.html), 'Chakra UI component copied');
-                            setExportDropdownOpen(false);
-                        }}
-                        onDownloadHtml={() => {
-                            if (focusedArtifact) downloadHtml('flash-ui-export.html', focusedArtifact.html);
-                            setExportDropdownOpen(false);
-                        }}
-                        onOpenCodeSandbox={() => {
-                            if (focusedArtifact) {
-                                openInCodeSandbox(focusedArtifact.html);
-                                showToast('Opening CodeSandbox...');
-                            }
-                            setExportDropdownOpen(false);
-                        }}
-                        onOpenStackBlitz={() => {
-                            if (focusedArtifact) {
-                                openInStackBlitz(focusedArtifact.html);
-                                showToast('Opening StackBlitz...');
-                            }
-                            setExportDropdownOpen(false);
-                        }}
-                        onShareLink={() => {
-                            if (focusedArtifact && currentSession) {
-                                setExportDropdownOpen(false);
-                                setSharePreview({
-                                    html: focusedArtifact.html,
-                                    prompt: currentSession.prompt,
-                                    styleName: focusedArtifact.styleName
-                                });
-                            } else {
-                                setExportDropdownOpen(false);
-                            }
-                        }}
-                        onDownloadTokensCss={() => {
-                            if (focusedArtifact) {
-                                const analysis = analyzeArtifactHtml(focusedArtifact.html);
-                                downloadTokensAsCss(analysis.tokens);
-                                showToast('Design tokens downloaded');
-                            }
-                            setExportDropdownOpen(false);
-                        }}
-                        onDownloadTokensJson={() => {
-                            if (focusedArtifact) {
-                                const analysis = analyzeArtifactHtml(focusedArtifact.html);
-                                downloadTokensAsJson(analysis.tokens);
-                                showToast('Design tokens downloaded');
-                            }
-                            setExportDropdownOpen(false);
-                        }}
-                        onCopyTokensCss={() => {
-                            if (focusedArtifact) {
-                                const analysis = analyzeArtifactHtml(focusedArtifact.html);
-                                copyText(formatTokensAsCss(analysis.tokens), 'CSS tokens copied');
-                            }
-                            setExportDropdownOpen(false);
-                        }}
-                        onCopyTokensJson={() => {
-                            if (focusedArtifact) {
-                                const analysis = analyzeArtifactHtml(focusedArtifact.html);
-                                copyText(formatTokensAsJson(analysis.tokens), 'JSON tokens copied');
-                            }
-                            setExportDropdownOpen(false);
-                        }}
-                        onDownloadAllAsZip={async () => {
-                            if (currentSession && currentSession.artifacts.length > 0) {
-                                try {
-                                    await downloadBatchAsZip(currentSession.artifacts, currentSession.prompt);
-                                    showToast('ZIP downloaded');
-                                } catch {
-                                    showToast('Failed to create ZIP');
-                                }
-                            }
-                            setExportDropdownOpen(false);
-                        }}
                         onGenerateVariations={() => { handleGenerateVariations(); setDropdownOpen(false); }}
                         onShowCode={() => { handleShowCode(); setDropdownOpen(false); }}
                         onShowInspect={() => { handleShowInspect(); setDropdownOpen(false); }}
+                        onExportFigma={beginFigmaExport}
+                        canExportFigma={focusedArtifact?.status === 'complete'}
+                        isExportingFigma={pendingFigmaExport}
                     />
 
                     <StyleChipsPanel
@@ -1635,12 +2010,23 @@ ${artifact.html}`;
 
                 {/* Bottom Input Bar */}
                 <div className="bottom-bar">
+                    {focusedArtifactIndex === null && (
+                        <AttachmentTray
+                            references={referenceImages}
+                            maximum={referenceLimit}
+                            disabled={isLoading}
+                            onPreview={(reference) => setPreviewImage({ dataUrl: reference.dataUrl, name: reference.name })}
+                            onRemove={removeReference}
+                            onRoleChange={changeReferenceRole}
+                        />
+                    )}
                     <div className={`input-container ${isLoading ? 'loading' : ''}`}>
                         {focusedArtifactIndex !== null && (
                             <button
                                 className={`visual-edit-btn ${mode === 'visual' ? 'active' : ''}`}
                                 onClick={() => mode === 'visual' ? setMode('chat') : handleEnterVisualMode()}
                                 title={mode === 'visual' ? 'Exit Visual' : 'Visual edits'}
+                                aria-label={mode === 'visual' ? 'Exit visual editing' : 'Enter visual editing'}
                             >
                                 <EditIcon />
                             </button>
@@ -1648,30 +2034,18 @@ ${artifact.html}`;
 
                         {focusedArtifactIndex === null && (
                             <>
-                                {referenceImages.length > 0 && (
-                                    <div className="ref-images">
-                                        {referenceImages.map((img) => (
-                                            <div key={img.id} className="ref-thumb" onClick={() => setPreviewImage({ dataUrl: img.dataUrl, name: img.name })}>
-                                                <img src={img.dataUrl} alt={img.name} />
-                                                <button className="ref-thumb-remove" onClick={(e) => { e.stopPropagation(); removeReference(img.id); }}>×</button>
-                                            </div>
-                                        ))}
-                                    </div>
-                                )}
-
-                                <label className="attach-btn" title="Attach reference">
+                                <label className="attach-btn" title={referenceImages.length >= referenceLimit ? 'Reference limit reached' : 'Attach references'}>
                                     <input
                                         type="file"
-                                        accept="image/*"
+                                        aria-label="Attach reference images"
+                                        accept="image/png,image/webp,image/jpeg"
                                         multiple
                                         onChange={(e) => {
                                             const files = e.target.files;
-                                            if (files) {
-                                                Array.from(files).forEach((f: File) => onReferenceFile(f));
-                                            }
+                                            if (files) void onReferenceFiles(Array.from(files));
                                             e.target.value = '';
                                         }}
-                                        disabled={isLoading}
+                                        disabled={isLoading || referenceImages.length >= referenceLimit}
                                     />
                                     <PlusIcon />
                                 </label>
@@ -1682,6 +2056,12 @@ ${artifact.html}`;
                                     onSelectPrompt={(prompt) => setInputValue(prompt)}
                                     onSelectTheme={(theme) => setSelectedTheme(theme)}
                                     disabled={isLoading}
+                                />
+
+                                <ModelPicker
+                                    value={textModelId}
+                                    connectedProviders={connectedProviders}
+                                    onChange={chooseTextModel}
                                 />
                             </>
                         )}
@@ -1703,10 +2083,11 @@ ${artifact.html}`;
                                         onChange={(e) => setInputValue(e.target.value)}
                                         onKeyDown={handleKeyDown}
                                         disabled={isLoading}
+                                        aria-label={focusedArtifactIndex === null ? 'Describe the interface to generate' : 'Describe a change to this design'}
                                     />
                                 </>
                             ) : (
-                                <div className="loading-indicator">
+                                <div className="loading-indicator" role="status" aria-live="polite">
                                     <span className="loading-text">{currentSession?.prompt}</span>
                                     <ThinkingIcon />
                                 </div>
@@ -1714,17 +2095,17 @@ ${artifact.html}`;
                         </div>
 
                         {!isLoading ? (
-                            <button className="send-btn" onClick={() => handleSendMessage()} disabled={!inputValue.trim()}>
+                            <button className="send-btn" onClick={() => handleSendMessage()} disabled={!inputValue.trim()} aria-label="Send prompt">
                                 <ArrowUpIcon />
                             </button>
                         ) : (
-                            <button className="send-btn" onClick={stopGeneration}>
+                            <button className="send-btn" onClick={stopGeneration} aria-label="Stop generation">
                                 <StopIcon />
                             </button>
                         )}
                     </div>
                 </div>
-            </div>
+            </main>
         </>
     );
 }

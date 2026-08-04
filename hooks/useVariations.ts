@@ -5,13 +5,17 @@
  * 2. Build selected variation
  */
 
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useEffect, useRef } from 'react';
 import type { Dispatch, SetStateAction } from 'react';
-import { createGenAI } from '../utils/genai';
+import { createTextClient } from '../services/ai/client';
+import type { TextModelId } from '../services/ai/models';
+import { createDesignBriefFromPrompt } from '../services/gemini/prompts';
+import { FALLBACK_DESIGN_DIRECTIONS, type DesignDirection } from '../services/gemini/schemas';
 import { ComponentVariation, VariationSuggestion, Session } from '../types';
 
 interface UseVariationsProps {
     apiKey: string | null;
+    modelId: TextModelId;
     currentSession: Session | null;
     focusedArtifactIndex: number | null;
     openApiKeyModal: () => void;
@@ -32,6 +36,7 @@ interface UseVariationsReturn {
 
 export const useVariations = ({
     apiKey,
+    modelId,
     currentSession,
     focusedArtifactIndex,
     openApiKeyModal,
@@ -42,6 +47,9 @@ export const useVariations = ({
     const [variationSuggestions, setVariationSuggestions] = useState<VariationSuggestion[]>([]);
     const [buildingVariation, setBuildingVariation] = useState<string | null>(null);
     const [isLoadingVariations, setIsLoadingVariations] = useState(false);
+    const requestControllerRef = useRef<AbortController | null>(null);
+
+    useEffect(() => () => requestControllerRef.current?.abort(), []);
 
     // Step 1: Generate suggestions
     const handleGenerateVariations = useCallback(async () => {
@@ -57,44 +65,33 @@ export const useVariations = ({
         setVariationSuggestions([]);
         setBuildingVariation(null);
         onOpenDrawer?.();
+        requestControllerRef.current?.abort();
+        const controller = new AbortController();
+        requestControllerRef.current = controller;
 
         try {
-            const ai = await createGenAI(apiKey);
-
-            const prompt = `
-You are a master UI/UX designer. Suggest 4 RADICAL CONCEPTUAL VARIATIONS for: "${currentSession.prompt}".
-
-**STRICT IP SAFEGUARD:** No names of artists. Use physical and material metaphors.
-
-**YOUR TASK:**
-Generate 4 unique design direction ideas. For each:
-- Create a short evocative name (2-4 words)
-- Write a brief description (15-25 words) of the visual style, materials, and mood
-
-Return ONLY a raw JSON array: [{ "name": "Style Name", "description": "Brief visual description..." }]
-        `.trim();
-
-            const response = await ai.models.generateContent({
-                model: 'gemini-3-flash-preview',
-                contents: [{ parts: [{ text: prompt }], role: 'user' }],
-                config: { temperature: 1.2 }
-            });
-
-            const text = response.text || '[]';
-            const jsonMatch = text.match(/\[[\s\S]*\]/);
-            if (!jsonMatch) throw new Error('Failed to parse suggestions.');
-            const parsed = JSON.parse(jsonMatch[0]) as Array<{ name?: string; description?: string }>;
-            const cleaned = (Array.isArray(parsed) ? parsed : [])
-                .filter((v) => typeof v?.name === 'string' && typeof v?.description === 'string')
-                .slice(0, 4)
-                .map((v) => ({ name: v.name as string, description: v.description as string }));
-            setVariationSuggestions(cleaned);
+            const client = createTextClient({ modelId, apiKey });
+            const brief = createDesignBriefFromPrompt(currentSession.prompt);
+            let directions: DesignDirection[];
+            try {
+                directions = await client.planDirections(brief, [], controller.signal);
+            } catch (error) {
+                if (controller.signal.aborted) throw error;
+                directions = [...FALLBACK_DESIGN_DIRECTIONS];
+            }
+            if (!controller.signal.aborted) {
+                setVariationSuggestions(directions.map((direction) => ({
+                    name: direction.name,
+                    description: `${direction.rationale} ${direction.signature}`,
+                })));
+            }
         } catch (e: any) {
-            handleApiError(e);
+            if (!controller.signal.aborted) handleApiError(e);
         } finally {
+            if (requestControllerRef.current === controller) requestControllerRef.current = null;
             setIsLoadingVariations(false);
         }
-    }, [currentSession, focusedArtifactIndex, apiKey, openApiKeyModal, handleApiError, onOpenDrawer]);
+    }, [currentSession, focusedArtifactIndex, apiKey, modelId, openApiKeyModal, handleApiError, onOpenDrawer]);
 
     // Step 2: Build selected variation
     const buildVariation = useCallback(async (suggestion: VariationSuggestion) => {
@@ -107,46 +104,40 @@ Return ONLY a raw JSON array: [{ "name": "Style Name", "description": "Brief vis
 
         setBuildingVariation(suggestion.name);
         setIsLoadingVariations(true);
+        requestControllerRef.current?.abort();
+        const controller = new AbortController();
+        requestControllerRef.current = controller;
 
         try {
-            const ai = await createGenAI(apiKey);
+            const artifact = currentSession.artifacts[focusedArtifactIndex];
+            if (!artifact) return;
+            const client = createTextClient({ modelId, apiKey });
+            const brief = createDesignBriefFromPrompt(currentSession.prompt);
+            const direction: DesignDirection = {
+                ...FALLBACK_DESIGN_DIRECTIONS[0],
+                name: suggestion.name,
+                rationale: suggestion.description,
+                signature: suggestion.description,
+            };
+            const html = await client.generateVariation({
+                brief,
+                direction,
+                references: [],
+                currentHtml: artifact.html,
+                instruction: `Apply the ${suggestion.name} direction: ${suggestion.description}`,
+            }, controller.signal);
 
-            const prompt = `
-You are Flash UI. Create a stunning, high-fidelity UI component for: "${currentSession.prompt}".
-
-**DESIGN DIRECTION: ${suggestion.name}**
-${suggestion.description}
-
-**VISUAL EXECUTION RULES:**
-1. Fully embrace the specified design direction in every CSS choice
-2. Use high-quality web fonts and bold typography
-3. Include subtle, high-performance CSS animations
-4. Be bold with negative space and hierarchy
-5. No artist names or trademarks
-
-Return ONLY RAW HTML. No markdown fences.
-        `.trim();
-
-            const response = await ai.models.generateContent({
-                model: 'gemini-3-flash-preview',
-                contents: [{ parts: [{ text: prompt }], role: 'user' }],
-            });
-
-            let html = (response.text || '').trim();
-            if (html.startsWith('```html')) html = html.substring(7).trimStart();
-            if (html.startsWith('```')) html = html.substring(3).trimStart();
-            if (html.endsWith('```')) html = html.substring(0, html.length - 3).trimEnd();
-
-            if (html) {
+            if (html && !controller.signal.aborted) {
                 setComponentVariations([{ name: suggestion.name, html }]);
             }
         } catch (e: any) {
-            handleApiError(e);
+            if (!controller.signal.aborted) handleApiError(e);
         } finally {
+            if (requestControllerRef.current === controller) requestControllerRef.current = null;
             setIsLoadingVariations(false);
             setBuildingVariation(null);
         }
-    }, [currentSession, focusedArtifactIndex, apiKey, openApiKeyModal, handleApiError]);
+    }, [currentSession, focusedArtifactIndex, apiKey, modelId, openApiKeyModal, handleApiError]);
 
     return {
         componentVariations,

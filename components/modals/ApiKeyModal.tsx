@@ -3,7 +3,9 @@
  * With "Remember me" checkbox and key validation
  */
 
-import React from 'react';
+import React, { useRef } from 'react';
+import { Dialog } from './Dialog';
+import { PROVIDERS, getProvider, type ProviderId } from '../../services/ai/models';
 
 interface ApiKeyModalProps {
     isOpen: boolean;
@@ -18,6 +20,9 @@ interface ApiKeyModalProps {
     hasExistingKey: boolean;
     isValidating: boolean;
     validationError: string | null;
+    provider: ProviderId;
+    connectedProviders: ReadonlySet<ProviderId>;
+    onProviderChange: (provider: ProviderId) => void;
 }
 
 export const ApiKeyModal: React.FC<ApiKeyModalProps> = ({
@@ -33,8 +38,12 @@ export const ApiKeyModal: React.FC<ApiKeyModalProps> = ({
     hasExistingKey,
     isValidating,
     validationError,
+    provider,
+    connectedProviders,
+    onProviderChange,
 }) => {
-    if (!isOpen) return null;
+    const inputRef = useRef<HTMLInputElement>(null);
+    const config = getProvider(provider);
 
     const handleKeyDown = (e: React.KeyboardEvent) => {
         if (e.key === 'Enter' && !isValidating) {
@@ -43,33 +52,54 @@ export const ApiKeyModal: React.FC<ApiKeyModalProps> = ({
     };
 
     return (
-        <div className="modal-overlay" onClick={onClose}>
-            <div className="modal-content" onClick={(e) => e.stopPropagation()}>
-                <div className="modal-header">
-                    <h2>Gemini API Key</h2>
-                    <button className="modal-close" onClick={onClose}>×</button>
-                </div>
+        <Dialog
+            isOpen={isOpen}
+            title="AI provider keys"
+            onClose={onClose}
+            initialFocusRef={inputRef}
+            contentClassName="modal-content provider-key-modal"
+        >
                 <div className="modal-body">
+                    <div className="provider-key-tabs" role="tablist" aria-label="AI providers">
+                        {PROVIDERS.map((item) => (
+                            <button
+                                type="button"
+                                role="tab"
+                                aria-label={`${item.label.replace('Google ', '').replace('Anthropic ', '')}, ${connectedProviders.has(item.id) ? 'Connected' : 'Not set'}`}
+                                aria-selected={provider === item.id}
+                                className={`provider-key-tab ${provider === item.id ? 'selected' : ''}`}
+                                key={item.id}
+                                onClick={() => onProviderChange(item.id)}
+                            >
+                                <span>{item.label.replace('Google ', '').replace('Anthropic ', '')}</span>
+                                <span className={`provider-key-status ${connectedProviders.has(item.id) ? 'connected' : ''}`}>
+                                    {connectedProviders.has(item.id) ? 'Connected' : 'Not set'}
+                                </span>
+                            </button>
+                        ))}
+                    </div>
                     <p className="modal-description">
-                        Enter your Gemini API key to use Flash UI. Get your free API key from{' '}
-                        <a href="https://aistudio.google.com/apikey" target="_blank" rel="noreferrer">
-                            Google AI Studio
+                        Connect {config.label} to generate designs with its models. Create a key in{' '}
+                        <a href={config.consoleUrl} target="_blank" rel="noreferrer">
+                            {config.label}
                         </a>
+                        .
                     </p>
                     <div className="api-key-input-group">
                         <input
+                            ref={inputRef}
                             type="password"
+                            aria-label={config.keyLabel}
                             className={`api-key-input ${validationError ? 'error' : ''}`}
                             value={inputValue}
                             onChange={(e) => onInputChange(e.target.value)}
-                            placeholder="Enter your Gemini API key..."
+                            placeholder={config.keyPlaceholder}
                             onKeyDown={handleKeyDown}
-                            autoFocus
                             disabled={isValidating}
                         />
                         {isValidating && <div className="api-key-validating" />}
                         {validationError && (
-                            <div className="api-key-error">{validationError}</div>
+                            <div className="api-key-error" role="alert">{validationError}</div>
                         )}
                     </div>
                     <label className="remember-me-label">
@@ -79,35 +109,33 @@ export const ApiKeyModal: React.FC<ApiKeyModalProps> = ({
                             onChange={(e) => onRememberMeChange(e.target.checked)}
                             disabled={isValidating}
                         />
-                        <span>Remember me</span>
+                        <span>Keep this key on this device</span>
                     </label>
                     <p className="security-notice">
                         {rememberMe
-                            ? 'Your API key will be stored in your browser and persist across sessions.'
-                            : 'Your API key will only be stored for this session and cleared when you close the browser.'}
+                            ? `Stored only in this browser. Requests go directly to ${config.label}; GEMUI has no key server.`
+                            : `Session only. The key is cleared when this browser session ends, and requests go directly to ${config.label}.`}
+                        {' '}<a href={config.termsUrl} target="_blank" rel="noreferrer">Provider terms</a>
                     </p>
                     <div className="modal-actions">
                         {hasExistingKey && (
-                            <>
-                                <button className="modal-btn secondary" onClick={onClear}>
-                                    Remove Key
-                                </button>
-                                <button className="modal-btn danger" onClick={onWipeAll}>
-                                    Wipe All Data
-                                </button>
-                            </>
+                            <button className="modal-btn secondary" onClick={onClear}>
+                                Remove {config.label} key
+                            </button>
                         )}
+                        <button className="modal-btn danger subtle" onClick={onWipeAll}>
+                            Wipe GEMUI data
+                        </button>
                         <button
                             className="modal-btn primary"
                             onClick={onSave}
                             disabled={!inputValue.trim() || isValidating}
                         >
-                            {isValidating ? 'Validating...' : 'Save Key'}
+                            {isValidating ? 'Checking key...' : `Save ${config.label} key`}
                         </button>
                     </div>
                 </div>
-            </div>
-        </div>
+        </Dialog>
     );
 };
 

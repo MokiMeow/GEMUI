@@ -41,6 +41,9 @@ export const ThemeDropdown: React.FC<ThemeDropdownProps> = ({
                 className="theme-trigger"
                 onClick={onToggle}
                 disabled={isDisabled}
+                aria-expanded={isOpen}
+                aria-haspopup="menu"
+                aria-controls="theme-menu"
             >
                 {selectedTheme.id !== 'default' ? (
                     <>
@@ -59,17 +62,19 @@ export const ThemeDropdown: React.FC<ThemeDropdownProps> = ({
                 )}
                 <ChevronDownIcon />
             </button>
-            <div className={`theme-menu ${isOpen ? 'open' : ''}`}>
+            <div id="theme-menu" className={`theme-menu ${isOpen ? 'open' : ''}`} role="menu" hidden={!isOpen}>
                 <div className="theme-menu-header">
                     <input
                         type="text"
                         placeholder="Search themes..."
                         className="theme-search"
+                        aria-label="Search themes"
                     />
                 </div>
                 <div className="theme-menu-section">Default themes</div>
                 {THEME_PRESETS.map((theme) => (
                     <button
+                        role="menuitem"
                         key={theme.id}
                         className={`theme-item ${selectedTheme.id === theme.id ? 'active' : ''}`}
                         onClick={() => onSelect(theme)}

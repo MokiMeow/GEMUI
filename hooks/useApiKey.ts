@@ -1,134 +1,208 @@
 /**
- * API Key management hook
- * Default: Session-only storage (sessionStorage)
- * Optional: Persistent storage with "Remember me" (localStorage)
+ * Multi-provider API key management.
+ * Keys remain session-only unless a user explicitly opts into persistence.
  */
 
-import { useState, useCallback } from 'react';
-import { API_KEY_STORAGE_KEY, API_KEY_REMEMBER_KEY } from '../constants/index';
+import { useCallback, useState } from 'react';
+import {
+    API_KEY_REMEMBER_KEY,
+    API_KEY_STORAGE_KEY,
+    PROVIDER_KEY_REMEMBER_PREFIX,
+    PROVIDER_KEY_STORAGE_PREFIX,
+} from '../constants/index';
+import { PROVIDERS, getProvider, type ProviderId } from '../services/ai/models';
 
-const readStoredKey = () => {
-    const remembered = localStorage.getItem(API_KEY_REMEMBER_KEY) === 'true';
-    const key = sessionStorage.getItem(API_KEY_STORAGE_KEY)
-        || (remembered ? localStorage.getItem(API_KEY_STORAGE_KEY) : null)
+type ProviderKeys = Record<ProviderId, string>;
+type ProviderRemember = Record<ProviderId, boolean>;
+
+const emptyKeys = (): ProviderKeys => ({ google: '', openai: '', anthropic: '', deepseek: '', kimi: '' });
+const emptyRemember = (): ProviderRemember => ({ google: false, openai: false, anthropic: false, deepseek: false, kimi: false });
+const keyName = (provider: ProviderId) => `${PROVIDER_KEY_STORAGE_PREFIX}${provider}`;
+const rememberName = (provider: ProviderId) => `${PROVIDER_KEY_REMEMBER_PREFIX}${provider}`;
+
+const readStoredKeys = (): { keys: ProviderKeys; remembered: ProviderRemember } => {
+    const keys = emptyKeys();
+    const remembered = emptyRemember();
+    for (const provider of PROVIDERS) {
+        remembered[provider.id] = localStorage.getItem(rememberName(provider.id)) === 'true';
+        keys[provider.id] = sessionStorage.getItem(keyName(provider.id))
+            || (remembered[provider.id] ? localStorage.getItem(keyName(provider.id)) : null)
+            || '';
+    }
+
+    const legacyRemembered = localStorage.getItem(API_KEY_REMEMBER_KEY) === 'true';
+    const legacyGoogle = sessionStorage.getItem(API_KEY_STORAGE_KEY)
+        || (legacyRemembered ? localStorage.getItem(API_KEY_STORAGE_KEY) : null)
         || '';
-    return { key, remembered };
+    if (!keys.google && legacyGoogle) {
+        keys.google = legacyGoogle;
+        remembered.google = legacyRemembered;
+    }
+    return { keys, remembered };
 };
 
-export const useApiKey = () => {
-    const [storedKey] = useState(readStoredKey);
-    const [apiKey, setApiKey] = useState<string>(storedKey.key);
-    const [rememberMe, setRememberMe] = useState<boolean>(storedKey.remembered);
-    const [isValidating, setIsValidating] = useState<boolean>(false);
+const validationRequest = (provider: ProviderId, key: string): { url: string; init: RequestInit } => {
+    const config = getProvider(provider);
+    if (provider === 'google') return {
+        url: config.validationUrl,
+        init: { method: 'GET', headers: { 'x-goog-api-key': key } },
+    };
+    if (provider === 'anthropic') return {
+        url: config.validationUrl,
+        init: {
+            method: 'GET',
+            headers: {
+                'x-api-key': key,
+                'anthropic-version': '2023-06-01',
+                'anthropic-dangerous-direct-browser-access': 'true',
+            },
+        },
+    };
+    return {
+        url: config.validationUrl,
+        init: { method: 'GET', headers: { Authorization: `Bearer ${key}` } },
+    };
+};
+
+export const useApiKey = (activeProvider: ProviderId = 'google') => {
+    const [stored] = useState(readStoredKeys);
+    const [keys, setKeys] = useState<ProviderKeys>(stored.keys);
+    const [remembered, setRemembered] = useState<ProviderRemember>(stored.remembered);
+    const [inputProvider, setInputProviderState] = useState<ProviderId>(activeProvider);
+    const [isValidating, setIsValidating] = useState(false);
     const [validationError, setValidationError] = useState<string | null>(null);
-    const [showModal, setShowModal] = useState<boolean>(false);
-    const [inputValue, setInputValue] = useState<string>('');
-    const [inputRememberMe, setInputRememberMe] = useState<boolean>(false);
+    const [showModal, setShowModal] = useState(false);
+    const [inputValue, setInputValue] = useState('');
+    const [inputRememberMe, setInputRememberMe] = useState(false);
 
-    // Validate API key by making a minimal request
-    const validateApiKey = useCallback(async (key: string): Promise<boolean> => {
+    const setInputProvider = useCallback((provider: ProviderId) => {
+        setInputProviderState(provider);
+        setInputValue(keys[provider]);
+        setInputRememberMe(remembered[provider]);
+        setValidationError(null);
+    }, [keys, remembered]);
+
+    const validateApiKey = useCallback(async (key: string, provider: ProviderId): Promise<boolean> => {
         if (!key.trim()) return false;
-
         setIsValidating(true);
         setValidationError(null);
-
         try {
-            const response = await fetch(
-                `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(key.trim())}`,
-                { method: 'GET' }
-            );
-
+            const request = validationRequest(provider, key.trim());
+            const response = await fetch(request.url, request.init);
             if (response.status === 400 || response.status === 401 || response.status === 403) {
-                setIsValidating(false);
-                setValidationError('Invalid API key');
+                setValidationError(`Invalid ${getProvider(provider).keyLabel.toLowerCase()}`);
                 return false;
             }
-
             if (!response.ok) {
-                setIsValidating(false);
-                setValidationError('Could not validate key');
+                setValidationError(`Could not validate ${getProvider(provider).label}`);
                 return false;
             }
-
-            setIsValidating(false);
-            setValidationError(null);
             return true;
         } catch {
-            setIsValidating(false);
-            setValidationError('Network error - check your connection');
+            setValidationError('Network error. Check your connection and try again.');
             return false;
+        } finally {
+            setIsValidating(false);
         }
     }, []);
 
-    const saveKey = useCallback(async (key: string, remember: boolean = false): Promise<boolean> => {
+    const saveKey = useCallback(async (
+        key: string,
+        remember = false,
+        provider: ProviderId = inputProvider,
+    ): Promise<boolean> => {
         const trimmedKey = key.trim();
-        if (!trimmedKey) return false;
+        if (!trimmedKey || !await validateApiKey(trimmedKey, provider)) return false;
 
-        // Validate first
-        const isValid = await validateApiKey(trimmedKey);
-        if (!isValid) return false;
-
-        // Always store in sessionStorage (current session)
-        sessionStorage.setItem(API_KEY_STORAGE_KEY, trimmedKey);
-
-        // Store in localStorage only if "Remember me" is checked
+        sessionStorage.setItem(keyName(provider), trimmedKey);
         if (remember) {
-            localStorage.setItem(API_KEY_STORAGE_KEY, trimmedKey);
-            localStorage.setItem(API_KEY_REMEMBER_KEY, 'true');
+            localStorage.setItem(keyName(provider), trimmedKey);
+            localStorage.setItem(rememberName(provider), 'true');
         } else {
-            // Clear localStorage if not remembering
+            localStorage.removeItem(keyName(provider));
+            localStorage.removeItem(rememberName(provider));
+        }
+        if (provider === 'google') {
+            sessionStorage.removeItem(API_KEY_STORAGE_KEY);
             localStorage.removeItem(API_KEY_STORAGE_KEY);
             localStorage.removeItem(API_KEY_REMEMBER_KEY);
         }
 
-        setApiKey(trimmedKey);
-        setRememberMe(remember);
+        setKeys((current) => ({ ...current, [provider]: trimmedKey }));
+        setRemembered((current) => ({ ...current, [provider]: remember }));
         setShowModal(false);
         return true;
-    }, [validateApiKey]);
+    }, [inputProvider, validateApiKey]);
 
-    const clearKey = useCallback(() => {
-        setApiKey('');
-        setInputValue('');
-        setRememberMe(false);
+    const clearKey = useCallback((provider: ProviderId = inputProvider) => {
+        setKeys((current) => ({ ...current, [provider]: '' }));
+        setRemembered((current) => ({ ...current, [provider]: false }));
+        if (provider === inputProvider) setInputValue('');
         setValidationError(null);
+        sessionStorage.removeItem(keyName(provider));
+        localStorage.removeItem(keyName(provider));
+        localStorage.removeItem(rememberName(provider));
+        if (provider === 'google') {
+            sessionStorage.removeItem(API_KEY_STORAGE_KEY);
+            localStorage.removeItem(API_KEY_STORAGE_KEY);
+            localStorage.removeItem(API_KEY_REMEMBER_KEY);
+        }
+    }, [inputProvider]);
+
+    const wipeAllData = useCallback(() => {
+        for (const provider of PROVIDERS) {
+            sessionStorage.removeItem(keyName(provider.id));
+            localStorage.removeItem(keyName(provider.id));
+            localStorage.removeItem(rememberName(provider.id));
+        }
         sessionStorage.removeItem(API_KEY_STORAGE_KEY);
         localStorage.removeItem(API_KEY_STORAGE_KEY);
         localStorage.removeItem(API_KEY_REMEMBER_KEY);
-    }, []);
+        setKeys(emptyKeys());
+        setRemembered(emptyRemember());
+        setInputValue('');
+        setValidationError(null);
 
-    // Wipe all data (API key + sessions + consent)
-    const wipeAllData = useCallback(() => {
-        clearKey();
-        // Clear session storage
-        sessionStorage.clear();
-        // Clear all flash-ui localStorage keys
-        const keysToRemove: string[] = [];
+        const sessionKeysToRemove: string[] = [];
+        for (let i = 0; i < sessionStorage.length; i++) {
+            const key = sessionStorage.key(i);
+            if (key?.startsWith('flash-ui:')) sessionKeysToRemove.push(key);
+        }
+        sessionKeysToRemove.forEach((key) => sessionStorage.removeItem(key));
+        const localKeysToRemove: string[] = [];
         for (let i = 0; i < localStorage.length; i++) {
             const key = localStorage.key(i);
-            if (key && key.startsWith('flash-ui:')) {
-                keysToRemove.push(key);
-            }
+            if (key?.startsWith('flash-ui:')) localKeysToRemove.push(key);
         }
-        keysToRemove.forEach(key => localStorage.removeItem(key));
-    }, [clearKey]);
+        localKeysToRemove.forEach((key) => localStorage.removeItem(key));
+    }, []);
 
-    const openModal = useCallback((prefill = '') => {
-        setInputValue(prefill || apiKey);
-        setInputRememberMe(rememberMe);
+    const openModal = useCallback((provider: ProviderId = activeProvider) => {
+        setInputProviderState(provider);
+        setInputValue(keys[provider]);
+        setInputRememberMe(remembered[provider]);
         setValidationError(null);
         setShowModal(true);
-    }, [apiKey, rememberMe]);
+    }, [activeProvider, keys, remembered]);
 
     const closeModal = useCallback(() => {
         setShowModal(false);
         setValidationError(null);
     }, []);
 
+    const connectedProviders = new Set(
+        PROVIDERS.filter((provider) => Boolean(keys[provider.id])).map((provider) => provider.id),
+    );
+
     return {
-        apiKey,
-        hasKey: Boolean(apiKey),
-        rememberMe,
+        apiKey: keys[activeProvider] || '',
+        hasKey: Boolean(keys[activeProvider]),
+        hasAnyKey: connectedProviders.size > 0,
+        connectedProviders,
+        getKey: (provider: ProviderId) => keys[provider] || '',
+        rememberMe: remembered[activeProvider],
+        inputProvider,
+        setInputProvider,
         isValidating,
         validationError,
         showModal,

@@ -18,7 +18,7 @@ const parsePx = (value) => {
     return Number(m[1]);
 };
 figma.showUI(`<html><body style="font: 12px Inter, sans-serif; padding: 12px;">
-<div style="opacity:.8; margin-bottom: 8px;">Paste Flash UI JSON export:</div>
+<div style="opacity:.8; margin-bottom: 8px;">Paste GEMUI JSON export:</div>
 <textarea id="t" style="width:100%;height:240px;border:1px solid #ddd;border-radius:8px;padding:8px;"></textarea>
 <div style="display:flex;gap:8px;margin-top:10px;">
   <button id="b" style="flex:1;height:36px;border-radius:8px;border:1px solid #ddd;background:#111;color:#fff;">Import</button>
@@ -32,7 +32,7 @@ document.getElementById('b').onclick = () => {
 figma.ui.onmessage = async (msg) => {
     if (msg.type !== 'import')
         return;
-    let payload = null;
+    let payload;
     try {
         payload = JSON.parse(String(msg.text || ''));
     }

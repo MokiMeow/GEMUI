@@ -3,6 +3,7 @@
  */
 
 import React from 'react';
+import { Dialog } from './Dialog';
 
 interface PrivacyModalProps {
     isOpen: boolean;
@@ -16,17 +17,15 @@ const ShieldIcon = () => (
 );
 
 export const PrivacyModal: React.FC<PrivacyModalProps> = ({ isOpen, onAccept }) => {
-    if (!isOpen) return null;
-
     return (
-        <div className="modal-overlay">
-            <div className="modal-content privacy-modal">
-                <div className="modal-header">
-                    <div className="privacy-header-content">
-                        <span className="privacy-icon"><ShieldIcon /></span>
-                        <h2>Welcome to Flash UI</h2>
-                    </div>
-                </div>
+        <Dialog
+            isOpen={isOpen}
+            title="Welcome to GEMUI"
+            onClose={onAccept}
+            dismissible={false}
+            contentClassName="modal-content privacy-modal"
+            headerPrefix={<span className="privacy-icon" aria-hidden="true"><ShieldIcon /></span>}
+        >
                 <div className="modal-body">
                     <p className="modal-description">
                         Before you start, here's how your data is handled:
@@ -42,11 +41,11 @@ export const PrivacyModal: React.FC<PrivacyModalProps> = ({ isOpen, onAccept }) 
                         </li>
                         <li>
                             <strong>Direct API calls only</strong>
-                            <span>Your prompts go directly to Google's Gemini API - no middleman servers.</span>
+                            <span>Your prompts go directly to the AI provider you choose: Google, OpenAI, Anthropic, DeepSeek, or Kimi. GEMUI has no proxy server.</span>
                         </li>
                         <li>
-                            <strong>No tracking or analytics</strong>
-                            <span>We don't use cookies or track your activity.</span>
+                            <strong>No GEMUI tracking</strong>
+                            <span>GEMUI does not use analytics or tracking cookies. Your chosen provider processes only the requests you send.</span>
                         </li>
                         <li>
                             <strong>Clear anytime</strong>
@@ -54,10 +53,7 @@ export const PrivacyModal: React.FC<PrivacyModalProps> = ({ isOpen, onAccept }) 
                         </li>
                     </ul>
                     <p className="privacy-terms">
-                        By using Flash UI, you agree to{' '}
-                        <a href="https://ai.google.dev/gemini-api/terms" target="_blank" rel="noreferrer">
-                            Google's Gemini API Terms
-                        </a>
+                        Each provider's current terms apply. GEMUI links them from the provider-key settings before you connect.
                     </p>
                     <div className="modal-actions privacy-actions">
                         <button className="modal-btn primary privacy-accept-btn" onClick={onAccept}>
@@ -65,8 +61,7 @@ export const PrivacyModal: React.FC<PrivacyModalProps> = ({ isOpen, onAccept }) 
                         </button>
                     </div>
                 </div>
-            </div>
-        </div>
+        </Dialog>
     );
 };
 

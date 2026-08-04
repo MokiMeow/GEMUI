@@ -120,6 +120,7 @@ export const VisualSidebar: React.FC<VisualSidebarProps> = ({
                             <button
                                 className={`quick-btn ${visualXrayEnabled ? 'active' : ''}`}
                                 onClick={onToggleXray}
+                                aria-pressed={visualXrayEnabled}
                             >
                                 X-ray
                             </button>
@@ -133,6 +134,7 @@ export const VisualSidebar: React.FC<VisualSidebarProps> = ({
                             <div className="property-group">
                                 <textarea
                                     className="property-textarea"
+                                    aria-label="Selected text"
                                     value={visualEditDraft.textContent}
                                     onChange={(e) => onDraftChange({ textContent: e.target.value })}
                                     placeholder="Edit text..."
@@ -154,12 +156,14 @@ export const VisualSidebar: React.FC<VisualSidebarProps> = ({
                                     <div className="color-swatch">
                                         <input
                                             type="color"
+                                            aria-label="Text color picker"
                                             value={cssColorToHex(visualEditDraft.color) || '#ffffff'}
                                             onChange={(e) => onDraftChange({ color: e.target.value })}
                                         />
                                     </div>
                                     <input
                                         className="property-input"
+                                        aria-label="Text color value"
                                         value={visualEditDraft.color}
                                         onChange={(e) => onDraftChange({ color: e.target.value })}
                                         placeholder="#fff"
@@ -172,12 +176,14 @@ export const VisualSidebar: React.FC<VisualSidebarProps> = ({
                                     <div className="color-swatch">
                                         <input
                                             type="color"
+                                            aria-label="Background color picker"
                                             value={cssColorToHex(visualEditDraft.backgroundColor) || '#000000'}
                                             onChange={(e) => onDraftChange({ backgroundColor: e.target.value })}
                                         />
                                     </div>
                                     <input
                                         className="property-input"
+                                        aria-label="Background color value"
                                         value={visualEditDraft.backgroundColor}
                                         onChange={(e) => onDraftChange({ backgroundColor: e.target.value })}
                                         placeholder="rgba(0,0,0,.5)"
@@ -196,6 +202,7 @@ export const VisualSidebar: React.FC<VisualSidebarProps> = ({
                                     <label className="property-label">Padding</label>
                                     <input
                                         className="property-input"
+                                        aria-label="Padding"
                                         value={visualEditDraft.padding}
                                         onChange={(e) => onDraftChange({ padding: e.target.value })}
                                         placeholder="12px"
@@ -205,6 +212,7 @@ export const VisualSidebar: React.FC<VisualSidebarProps> = ({
                                     <label className="property-label">Margin</label>
                                     <input
                                         className="property-input"
+                                        aria-label="Margin"
                                         value={visualEditDraft.margin}
                                         onChange={(e) => onDraftChange({ margin: e.target.value })}
                                         placeholder="8px"
@@ -214,6 +222,7 @@ export const VisualSidebar: React.FC<VisualSidebarProps> = ({
                                     <label className="property-label">Font size</label>
                                     <input
                                         className="property-input"
+                                        aria-label="Font size"
                                         value={visualEditDraft.fontSize}
                                         onChange={(e) => onDraftChange({ fontSize: e.target.value })}
                                         placeholder="16px"
@@ -223,6 +232,7 @@ export const VisualSidebar: React.FC<VisualSidebarProps> = ({
                                     <label className="property-label">Font weight</label>
                                     <select
                                         className="property-input"
+                                        aria-label="Font weight"
                                         value={visualEditDraft.fontWeight}
                                         onChange={(e) => onDraftChange({ fontWeight: e.target.value })}
                                     >
@@ -238,6 +248,7 @@ export const VisualSidebar: React.FC<VisualSidebarProps> = ({
                                     <label className="property-label">Radius</label>
                                     <input
                                         className="property-input"
+                                        aria-label="Border radius"
                                         value={visualEditDraft.borderRadius}
                                         onChange={(e) => onDraftChange({ borderRadius: e.target.value })}
                                         placeholder="8px"
@@ -247,6 +258,7 @@ export const VisualSidebar: React.FC<VisualSidebarProps> = ({
                                     <label className="property-label">Border</label>
                                     <input
                                         className="property-input"
+                                        aria-label="Border"
                                         value={visualEditDraft.border}
                                         onChange={(e) => onDraftChange({ border: e.target.value })}
                                         placeholder="1px solid #fff"
@@ -256,6 +268,7 @@ export const VisualSidebar: React.FC<VisualSidebarProps> = ({
                                     <label className="property-label">Opacity</label>
                                     <input
                                         className="property-input"
+                                        aria-label="Opacity"
                                         type="range"
                                         min="0"
                                         max="1"
@@ -283,6 +296,7 @@ export const VisualSidebar: React.FC<VisualSidebarProps> = ({
                             <div className="property-group">
                                 <input
                                     className="property-input"
+                                    aria-label="AI edit instruction"
                                     value={visualAiPrompt}
                                     onChange={(e) => onAiPromptChange(e.target.value)}
                                     placeholder="Make it bolder..."

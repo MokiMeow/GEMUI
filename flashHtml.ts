@@ -132,7 +132,10 @@ const serializeStyleMap = (map: StyleMap) => {
       const decls = map[id];
       const keys = Object.keys(decls).filter((k) => decls[k]).sort();
       if (keys.length === 0) return '';
-      const body = keys.map((k) => `  ${k}: ${decls[k]};`).join('\n');
+      const body = keys.map((k) => {
+        const value = decls[k].replace(/\s*!important\s*$/i, '');
+        return `  ${k}: ${value} !important;`;
+      }).join('\n');
       return `[data-flashui-id="${id}"] {\n${body}\n}`;
     })
     .filter(Boolean)

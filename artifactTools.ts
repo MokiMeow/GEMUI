@@ -1,3 +1,5 @@
+import { validateArtifactHtml, type ArtifactValidationReport } from './services/artifacts/validation';
+
 export type ArtifactTokens = {
   colors: string[];
   fontFamilies: string[];
@@ -16,12 +18,15 @@ export type ArtifactA11yReport = {
 export type ArtifactResources = {
   urls: string[];
   hasScriptTag: boolean;
+  hasForms: boolean;
+  externalHosts: string[];
 };
 
 export type ArtifactAnalysis = {
   tokens: ArtifactTokens;
   a11y: ArtifactA11yReport;
   resources: ArtifactResources;
+  validation: ArtifactValidationReport;
 };
 
 const unique = (items: string[]) => Array.from(new Set(items)).filter(Boolean);
@@ -113,7 +118,7 @@ const analyzeA11y = (doc: Document): ArtifactA11yReport => {
   return { missingLang, imagesMissingAlt, inputsMissingLabel, buttonsMissingText };
 };
 
-const analyzeResources = (doc: Document, cssText: string): ArtifactResources => {
+const analyzeResources = (doc: Document, cssText: string, validation: ArtifactValidationReport): ArtifactResources => {
   const urls: string[] = [];
 
   const push = (value: string | null) => {
@@ -132,17 +137,23 @@ const analyzeResources = (doc: Document, cssText: string): ArtifactResources => 
 
   const hasScriptTag = doc.querySelectorAll('script').length > 0;
 
-  return { urls: unique(urls).slice(0, 50), hasScriptTag };
+  return {
+    urls: unique(urls).slice(0, 50),
+    hasScriptTag,
+    hasForms: validation.hasForms,
+    externalHosts: validation.externalHosts,
+  };
 };
 
 export const analyzeArtifactHtml = (rawHtml: string): ArtifactAnalysis => {
   const parser = new DOMParser();
   const doc = parser.parseFromString(rawHtml, 'text/html');
   const cssText = extractCssFromHtml(doc);
+  const validation = validateArtifactHtml(rawHtml);
   return {
     tokens: extractTokensFromCss(cssText),
     a11y: analyzeA11y(doc),
-    resources: analyzeResources(doc, cssText),
+    resources: analyzeResources(doc, cssText, validation),
+    validation,
   };
 };
-

@@ -1,8 +1,10 @@
 import React from 'react';
+import { getImageModel, IMAGE_MODELS } from '../services/gemini/models';
+import type { ImageModelId, ImageSize } from '../services/gemini/models';
 
-export type ImageGenModel = 'gemini-2.5-flash-image' | 'gemini-3-pro-image-preview';
+export type ImageGenModel = ImageModelId;
 export type ImageGenAspectRatio = '1:1' | '2:3' | '3:2' | '3:4' | '4:3' | '4:5' | '5:4' | '9:16' | '16:9' | '21:9';
-export type ImageGenResolution = '1K' | '2K' | '4K';
+export type ImageGenResolution = ImageSize;
 
 export interface GeneratedImage {
     id: string;
@@ -34,8 +36,6 @@ interface ImageGeneratorPanelProps {
 }
 
 const ASPECT_RATIOS: ImageGenAspectRatio[] = ['1:1', '2:3', '3:2', '3:4', '4:3', '4:5', '5:4', '9:16', '16:9', '21:9'];
-const RESOLUTIONS: ImageGenResolution[] = ['1K', '2K', '4K'];
-
 export const ImageGeneratorPanel: React.FC<ImageGeneratorPanelProps> = ({
     prompt,
     model,
@@ -54,40 +54,49 @@ export const ImageGeneratorPanel: React.FC<ImageGeneratorPanelProps> = ({
     onClear,
     onDismissError,
 }) => {
-    const supportsResolution = model === 'gemini-3-pro-image-preview';
+    const modelConfig = getImageModel(model);
 
     return (
         <div className="image-gen">
             <div className="image-gen-form">
-                <label className="image-gen-label">Prompt</label>
+                <label className="image-gen-label" htmlFor="image-generation-prompt">Prompt</label>
                 <textarea
+                    id="image-generation-prompt"
                     className="image-gen-textarea"
                     value={prompt}
                     onChange={(e) => onPromptChange(e.target.value)}
-                    placeholder="Describe the image you want to generate…"
+                    placeholder="Describe the image you want to generate..."
                     rows={5}
                     disabled={isLoading}
                 />
 
                 <div className="image-gen-row">
-                    <div className="image-gen-field">
-                        <label className="image-gen-label">Model</label>
-                        <div className="image-gen-select-wrap" data-disabled={isLoading ? 'true' : 'false'}>
-                            <select
-                                className="image-gen-select"
-                                value={model}
-                                onChange={(e) => onModelChange(e.target.value as ImageGenModel)}
-                                disabled={isLoading}
-                            >
-                                <option value="gemini-2.5-flash-image">Gemini 2.5 Flash Image</option>
-                                <option value="gemini-3-pro-image-preview">Gemini 3 Pro Image Preview</option>
-                            </select>
+                    <div className="image-gen-field image-gen-model-field">
+                        <span className="image-gen-label">Model</span>
+                        <div className="image-gen-model-options" role="radiogroup" aria-label="Image generation model">
+                            {IMAGE_MODELS.map((option) => (
+                                <button
+                                    type="button"
+                                    role="radio"
+                                    aria-checked={model === option.id}
+                                    className={model === option.id ? 'selected' : ''}
+                                    key={option.id}
+                                    onClick={() => onModelChange(option.id)}
+                                    disabled={isLoading}
+                                >
+                                    <strong>{option.label.replace('Gemini ', '')}</strong>
+                                    <small>
+                                        {option.use === 'fast-image-generation' ? 'Fast' : 'Highest fidelity'} · ${option.pricesUsd[resolution]} at {resolution}
+                                    </small>
+                                </button>
+                            ))}
                         </div>
                     </div>
                     <div className="image-gen-field">
-                        <label className="image-gen-label">Aspect</label>
+                        <label className="image-gen-label" htmlFor="image-generation-aspect">Aspect</label>
                         <div className="image-gen-select-wrap" data-disabled={isLoading ? 'true' : 'false'}>
                             <select
+                                id="image-generation-aspect"
                                 className="image-gen-select"
                                 value={aspectRatio}
                                 onChange={(e) => onAspectRatioChange(e.target.value as ImageGenAspectRatio)}
@@ -100,16 +109,16 @@ export const ImageGeneratorPanel: React.FC<ImageGeneratorPanelProps> = ({
                         </div>
                     </div>
                     <div className="image-gen-field">
-                        <label className="image-gen-label">Size</label>
-                        <div className="image-gen-select-wrap" data-disabled={(isLoading || !supportsResolution) ? 'true' : 'false'}>
+                        <label className="image-gen-label" htmlFor="image-generation-size">Size</label>
+                        <div className="image-gen-select-wrap" data-disabled={isLoading ? 'true' : 'false'}>
                             <select
+                                id="image-generation-size"
                                 className="image-gen-select"
                                 value={resolution}
                                 onChange={(e) => onResolutionChange(e.target.value as ImageGenResolution)}
-                                disabled={isLoading || !supportsResolution}
-                                title={supportsResolution ? undefined : 'Only supported on Gemini 3 Pro Image Preview'}
+                                disabled={isLoading}
                             >
-                                {RESOLUTIONS.map((r) => (
+                                {modelConfig.sizes.map((r) => (
                                     <option key={r} value={r}>{r}</option>
                                 ))}
                             </select>
@@ -131,7 +140,7 @@ export const ImageGeneratorPanel: React.FC<ImageGeneratorPanelProps> = ({
 
                 <div className="image-gen-actions">
                     <button className="image-gen-btn primary" onClick={onGenerate} disabled={isLoading || !prompt.trim()}>
-                        {isLoading ? 'Generating…' : 'Generate Image'}
+                        {isLoading ? 'Generating...' : 'Generate image'}
                     </button>
                     <button className="image-gen-btn" onClick={onClear} disabled={isLoading || images.length === 0}>
                         Clear

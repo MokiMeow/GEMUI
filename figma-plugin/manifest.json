@@ -1,5 +1,5 @@
 {
-  "name": "Flash UI Importer",
+  "name": "GEMUI Importer",
   "id": "flash-ui-importer",
   "api": "1.0.0",
   "main": "build/code.js",

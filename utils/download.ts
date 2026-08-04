@@ -3,14 +3,14 @@
  */
 
 import JSZip from 'jszip';
+import { buildHtmlExport, buildZipManifest } from '../services/artifacts/export';
+import type { PreviewViewportId } from '../services/artifacts/viewports';
 
 /**
  * Wrap raw HTML in a proper document structure
  */
 export const wrapHtmlDocument = (rawHtml: string): string => {
-    const html = rawHtml.trim();
-    if (/<html[\s>]/i.test(html)) return html;
-    return `<!doctype html><html><head><meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" /><title>Flash UI Export</title></head><body>${html}</body></html>`;
+    return buildHtmlExport(rawHtml);
 };
 
 /**
@@ -67,6 +67,7 @@ export const copyToClipboard = async (text: string): Promise<boolean> => {
 interface ExportArtifact {
     styleName: string;
     html: string;
+    viewportId?: PreviewViewportId;
 }
 
 /**
@@ -88,18 +89,29 @@ export const downloadBatchAsZip = async (
     sessionPrompt: string
 ): Promise<void> => {
     const zip = new JSZip();
-    const folderName = sanitizeFilename(sessionPrompt) || 'flash-ui-export';
+    const folderName = sanitizeFilename(sessionPrompt) || 'gemui-export';
     const folder = zip.folder(folderName);
 
     if (!folder) {
         throw new Error('Failed to create ZIP folder');
     }
 
-    artifacts.forEach((artifact, index) => {
+    const manifestInputs = artifacts.map((artifact, index) => {
         const html = wrapHtmlDocument(artifact.html);
         const filename = `${index + 1}-${sanitizeFilename(artifact.styleName)}.html`;
         folder.file(filename, html);
+        return { filename, html, viewportId: artifact.viewportId };
     });
+    const manifest = await buildZipManifest(manifestInputs);
+    folder.file('manifest.json', JSON.stringify(manifest, null, 2));
+    folder.file('README.md', [
+        '# GEMUI export',
+        '',
+        'Open any HTML file directly in a modern browser. No install or build step is required.',
+        '',
+        'The files are the same normalized artifacts used by GEMUI preview and HTML download.',
+        'See manifest.json for the selected viewport, fidelity warnings, byte length, and SHA-256 checksum of each file.',
+    ].join('\n'));
 
     // Generate and download ZIP
     const blob = await zip.generateAsync({ type: 'blob' });
