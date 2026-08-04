@@ -27,4 +27,26 @@ describe('ActionMenu', () => {
         await user.click(screen.getByRole('button', { name: 'Open export options' }));
         expect(onOpenExport).toHaveBeenCalledOnce();
     });
+
+    it('exposes its overflow actions as a labelled menu', () => {
+        render(<ActionMenu
+            isVisualMode={false}
+            showStyleChips={false}
+            isFavorite={false}
+            moreDropdownOpen
+            onGridView={vi.fn()}
+            onToggleVisualMode={vi.fn()}
+            onToggleStyleChips={vi.fn()}
+            onToggleFavorite={vi.fn()}
+            onOpenExport={vi.fn()}
+            onToggleMoreDropdown={vi.fn()}
+            onGenerateVariations={vi.fn()}
+            onShowCode={vi.fn()}
+            onShowInspect={vi.fn()}
+        />);
+
+        expect(screen.getByRole('navigation', { name: 'Design actions' })).toBeInTheDocument();
+        expect(screen.getByRole('menu')).toBeInTheDocument();
+        expect(screen.getAllByRole('menuitem')).toHaveLength(3);
+    });
 });

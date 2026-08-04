@@ -4,6 +4,7 @@
 */
 
 import React from 'react';
+import { Dialog } from './modals/Dialog';
 
 interface SideDrawerProps {
     isOpen: boolean;
@@ -13,20 +14,18 @@ interface SideDrawerProps {
 }
 
 const SideDrawer = ({ isOpen, onClose, title, children }: SideDrawerProps) => {
-    if (!isOpen) return null;
-
     return (
-        <div className="drawer-overlay" onClick={onClose}>
-            <div className="drawer-content" onClick={(e) => e.stopPropagation()}>
-                <div className="drawer-header">
-                    <h2>{title}</h2>
-                    <button onClick={onClose} className="close-button">&times;</button>
-                </div>
-                <div className="drawer-body">
-                    {children}
-                </div>
-            </div>
-        </div>
+        <Dialog
+            isOpen={isOpen}
+            title={title}
+            onClose={onClose}
+            overlayClassName={`drawer-overlay ${title === 'Export' ? 'export-drawer-overlay' : ''}`}
+            contentClassName={`drawer-content ${title === 'Export' ? 'export-drawer' : ''}`}
+            headerClassName="drawer-header"
+            closeButtonClassName="close-button"
+        >
+            <div className="drawer-body">{children}</div>
+        </Dialog>
     );
 };
 

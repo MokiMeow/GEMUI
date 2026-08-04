@@ -1,4 +1,5 @@
 import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import ArtifactCard from './ArtifactCard';
 
@@ -60,5 +61,21 @@ describe('ArtifactCard preview safety', () => {
         />);
 
         expect(screen.getByTitle('mobile-preview')).toHaveStyle({ width: '390px', height: '844px' });
+    });
+
+    it('opens from the keyboard with an accessible name', async () => {
+        const user = userEvent.setup();
+        const onFocusIndex = vi.fn();
+        render(<ArtifactCard
+            artifact={{ id: 'keyboard', styleName: 'Quiet Editorial', html: '<main>Demo</main>', status: 'complete' }}
+            artifactIndex={2}
+            isFocused={false}
+            onFocusIndex={onFocusIndex}
+        />);
+
+        const card = screen.getByRole('button', { name: 'Open Quiet Editorial design' });
+        card.focus();
+        await user.keyboard('{Enter}');
+        expect(onFocusIndex).toHaveBeenCalledWith(2);
     });
 });

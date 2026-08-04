@@ -3,6 +3,7 @@
  */
 
 import React from 'react';
+import { Dialog } from './Dialog';
 
 interface PrivacyModalProps {
     isOpen: boolean;
@@ -16,17 +17,15 @@ const ShieldIcon = () => (
 );
 
 export const PrivacyModal: React.FC<PrivacyModalProps> = ({ isOpen, onAccept }) => {
-    if (!isOpen) return null;
-
     return (
-        <div className="modal-overlay">
-            <div className="modal-content privacy-modal">
-                <div className="modal-header">
-                    <div className="privacy-header-content">
-                        <span className="privacy-icon"><ShieldIcon /></span>
-                        <h2>Welcome to Flash UI</h2>
-                    </div>
-                </div>
+        <Dialog
+            isOpen={isOpen}
+            title="Welcome to Flash UI"
+            onClose={onAccept}
+            dismissible={false}
+            contentClassName="modal-content privacy-modal"
+            headerPrefix={<span className="privacy-icon" aria-hidden="true"><ShieldIcon /></span>}
+        >
                 <div className="modal-body">
                     <p className="modal-description">
                         Before you start, here's how your data is handled:
@@ -65,8 +64,7 @@ export const PrivacyModal: React.FC<PrivacyModalProps> = ({ isOpen, onAccept }) 
                         </button>
                     </div>
                 </div>
-            </div>
-        </div>
+        </Dialog>
     );
 };
 

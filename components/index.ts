@@ -25,7 +25,7 @@ export { ExportSheet } from './ExportSheet';
 export type { ExperimentalExportId } from './ExportSheet';
 
 // Modals
-export { ApiKeyModal, ErrorModal, KeyboardShortcutsModal, PrivacyModal } from './modals';
+export { ApiKeyModal, ErrorModal, KeyboardShortcutsModal, PrivacyModal, Dialog, ConfirmDialog } from './modals';
 
 // Icons
 export * from './Icons';

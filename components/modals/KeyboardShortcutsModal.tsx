@@ -4,6 +4,7 @@
  */
 
 import React from 'react';
+import { Dialog } from './Dialog';
 
 interface KeyboardShortcutsModalProps {
     isOpen: boolean;
@@ -69,15 +70,8 @@ export const KeyboardShortcutsModal: React.FC<KeyboardShortcutsModalProps> = ({
     isOpen,
     onClose,
 }) => {
-    if (!isOpen) return null;
-
     return (
-        <div className="modal-overlay" onClick={onClose}>
-            <div className="modal-content shortcuts-modal" onClick={(e) => e.stopPropagation()}>
-                <div className="modal-header">
-                    <h2>Keyboard Shortcuts</h2>
-                    <button className="modal-close" onClick={onClose}>×</button>
-                </div>
+        <Dialog isOpen={isOpen} title="Keyboard Shortcuts" onClose={onClose} contentClassName="modal-content shortcuts-modal">
                 <div className="shortcuts-content">
                     {shortcutGroups.map((group) => (
                         <div key={group.title} className="shortcut-group">
@@ -105,8 +99,7 @@ export const KeyboardShortcutsModal: React.FC<KeyboardShortcutsModalProps> = ({
                 <div className="shortcuts-footer">
                     <span className="shortcuts-tip">Press <KeyIcon keyName="?" /> anytime to show this panel</span>
                 </div>
-            </div>
-        </div>
+        </Dialog>
     );
 };
 

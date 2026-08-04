@@ -100,8 +100,13 @@ export const useApiKey = () => {
     // Wipe all data (API key + sessions + consent)
     const wipeAllData = useCallback(() => {
         clearKey();
-        // Clear session storage
-        sessionStorage.clear();
+        // Remove only GEMUI-owned session data, never unrelated site storage.
+        const sessionKeysToRemove: string[] = [];
+        for (let i = 0; i < sessionStorage.length; i++) {
+            const key = sessionStorage.key(i);
+            if (key?.startsWith('flash-ui:')) sessionKeysToRemove.push(key);
+        }
+        sessionKeysToRemove.forEach(key => sessionStorage.removeItem(key));
         // Clear all flash-ui localStorage keys
         const keysToRemove: string[] = [];
         for (let i = 0; i < localStorage.length; i++) {

@@ -239,6 +239,27 @@
         padding-bottom: var(--safe-bottom);
     }
 
+    .export-drawer-overlay {
+        align-items: flex-end;
+    }
+
+    .export-drawer {
+        width: 100%;
+        height: auto;
+        max-height: min(78vh, 720px);
+        max-height: min(78dvh, 720px);
+        padding-top: 0;
+        border-top: 1px solid var(--border-default);
+        border-left: 0;
+        border-radius: 20px 20px 0 0;
+        animation: exportSheetIn 200ms var(--transition-easing);
+    }
+
+    @keyframes exportSheetIn {
+        from { transform: translateY(100%); }
+        to { transform: translateY(0); }
+    }
+
     .drawer-body {
         padding: 16px;
         padding-bottom: calc(16px + var(--safe-bottom));

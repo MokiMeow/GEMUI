@@ -45,21 +45,21 @@ export const ActionMenu = ({
     onShowCode,
     onShowInspect,
 }: ActionMenuProps) => (
-    <div className="action-menu">
+    <nav className="action-menu" aria-label="Design actions">
         <button className="action-btn" onClick={onGridView} aria-label="Grid view"><GridIcon /></button>
-        <button className={`action-btn ${isVisualMode ? 'active' : ''}`} onClick={onToggleVisualMode} aria-label="Visual edit"><EditIcon /></button>
-        <button className={`action-btn ${showStyleChips ? 'active' : ''}`} onClick={onToggleStyleChips} aria-label="Style modifiers"><SparklesIcon /></button>
-        <button className="action-btn" onClick={onToggleFavorite} aria-label={isFavorite ? 'Remove favorite' : 'Add favorite'}><StarIcon filled={isFavorite} /></button>
+        <button className={`action-btn ${isVisualMode ? 'active' : ''}`} onClick={onToggleVisualMode} aria-label="Visual edit" aria-pressed={isVisualMode}><EditIcon /></button>
+        <button className={`action-btn ${showStyleChips ? 'active' : ''}`} onClick={onToggleStyleChips} aria-label="Style modifiers" aria-pressed={showStyleChips}><SparklesIcon /></button>
+        <button className="action-btn" onClick={onToggleFavorite} aria-label={isFavorite ? 'Remove favorite' : 'Add favorite'} aria-pressed={isFavorite}><StarIcon filled={isFavorite} /></button>
         <button className="action-btn" onClick={onOpenExport} aria-label="Open export options"><DownloadIcon /></button>
         <div className="action-dropdown">
-            <button className="action-btn" onClick={onToggleMoreDropdown} aria-label="More actions" aria-expanded={moreDropdownOpen}><MoreIcon /></button>
-            <div className={`dropdown-menu ${moreDropdownOpen ? 'open' : ''}`}>
-                <button className="dropdown-item" onClick={onGenerateVariations}><SparklesIcon /> Variations</button>
-                <button className="dropdown-item" onClick={onShowCode}><CodeIcon /> Source</button>
-                <button className="dropdown-item" onClick={onShowInspect}><InspectIcon /> Inspect</button>
+            <button className="action-btn" onClick={onToggleMoreDropdown} aria-label="More actions" aria-expanded={moreDropdownOpen} aria-haspopup="menu" aria-controls="design-more-menu"><MoreIcon /></button>
+            <div id="design-more-menu" className={`dropdown-menu ${moreDropdownOpen ? 'open' : ''}`} role="menu" hidden={!moreDropdownOpen}>
+                <button role="menuitem" className="dropdown-item" onClick={onGenerateVariations}><SparklesIcon /> Variations</button>
+                <button role="menuitem" className="dropdown-item" onClick={onShowCode}><CodeIcon /> Source</button>
+                <button role="menuitem" className="dropdown-item" onClick={onShowInspect}><InspectIcon /> Inspect</button>
             </div>
         </div>
-    </div>
+    </nav>
 );
 
 export default ActionMenu;

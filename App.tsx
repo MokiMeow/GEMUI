@@ -68,6 +68,8 @@ import {
     ErrorModal,
     KeyboardShortcutsModal,
     PrivacyModal,
+    Dialog,
+    ConfirmDialog,
     ThinkingIcon,
     ArrowLeftIcon,
     ArrowRightIcon,
@@ -219,6 +221,9 @@ export default function App() {
     const [pendingFigmaExport, setPendingFigmaExport] = useState<boolean>(false);
     const [sharePreview, setSharePreview] = useState<{ html: string; prompt: string; styleName: string } | null>(null);
     const [experimentalExportWarnings, setExperimentalExportWarnings] = useState<string[]>([]);
+    const [pendingDestructiveAction, setPendingDestructiveAction] = useState<
+        { kind: 'wipe-all' | 'clear-history' | 'delete-session'; sessionId?: string } | null
+    >(null);
 
     // Image generation (Gemini Image models)
     const [imageGenPrompt, setImageGenPrompt] = useState<string>('');
@@ -1095,6 +1100,53 @@ export default function App() {
         setTimeout(() => inputRef.current?.focus(), 100);
     };
 
+    const confirmDestructiveAction = async () => {
+        const action = pendingDestructiveAction;
+        if (!action) return;
+        setPendingDestructiveAction(null);
+        if (action.kind === 'delete-session' && action.sessionId) {
+            deleteSession(action.sessionId);
+            setDrawerState({ isOpen: true, mode: 'history', title: 'History', data: null });
+            showToast('Project deleted');
+            return;
+        }
+        const cleared = await clearAllSessions();
+        setHistoryByArtifact(new Map());
+        setDrawerState((state) => ({ ...state, isOpen: false }));
+        if (action.kind === 'wipe-all') {
+            if (!cleared) return;
+            wipeAllData();
+            window.location.reload();
+            return;
+        }
+        showToast('All projects cleared');
+    };
+
+    const confirmationCopy = pendingDestructiveAction?.kind === 'wipe-all'
+        ? {
+            title: 'Wipe all GEMUI data?',
+            description: 'This removes your API key, consent choice, and every locally saved GEMUI project from this browser.',
+            confirmLabel: 'Wipe all data',
+        }
+        : pendingDestructiveAction?.kind === 'clear-history'
+            ? {
+                title: 'Clear all projects?',
+                description: 'Every locally saved project and its generated artifacts will be removed from this browser.',
+                confirmLabel: 'Clear all projects',
+            }
+            : {
+                title: 'Delete this project?',
+                description: 'This project and all of its generated directions will be removed from this browser.',
+                confirmLabel: 'Delete project',
+            };
+
+    const cancelDestructiveAction = () => {
+        const returnToHistory = pendingDestructiveAction?.kind === 'clear-history'
+            || pendingDestructiveAction?.kind === 'delete-session';
+        setPendingDestructiveAction(null);
+        if (returnToHistory) setDrawerState({ isOpen: true, mode: 'history', title: 'History', data: null });
+    };
+
     const isLoadingDrawer = isLoadingVariations && drawerState.mode === 'variations' && variationSuggestions.length === 0 && componentVariations.length === 0;
 
     return (
@@ -1133,9 +1185,8 @@ export default function App() {
                     showToast('API key removed');
                 }}
                 onWipeAll={() => {
-                    wipeAllData();
-                    showToast('All data cleared');
-                    window.location.reload();
+                    closeApiKeyModal();
+                    setPendingDestructiveAction({ kind: 'wipe-all' });
                 }}
                 hasExistingKey={hasApiKey}
                 isValidating={isValidatingApiKey}
@@ -1157,19 +1208,35 @@ export default function App() {
                 onClose={() => setShowShortcutsModal(false)}
             />
 
-            {previewImage && (
-                <div className="modal-overlay" onClick={() => setPreviewImage(null)}>
-                    <div className="image-preview-modal" onClick={(e) => e.stopPropagation()}>
-                        <button className="modal-close" onClick={() => setPreviewImage(null)}>×</button>
+            <ConfirmDialog
+                isOpen={pendingDestructiveAction !== null}
+                {...confirmationCopy}
+                onCancel={cancelDestructiveAction}
+                onConfirm={() => void confirmDestructiveAction()}
+            />
+
+            <Dialog
+                isOpen={previewImage !== null}
+                title={previewImage?.name || 'Image preview'}
+                onClose={() => setPreviewImage(null)}
+                contentClassName="modal-content image-preview-modal"
+            >
+                {previewImage && (
+                    <>
                         <img src={previewImage.dataUrl} alt={previewImage.name} />
                         <div className="image-preview-name">{previewImage.name}</div>
-                    </div>
-                </div>
-            )}
+                    </>
+                )}
+            </Dialog>
 
-            {sharePreview && (
-                <div className="modal-overlay">
-                    <div className="share-preview-modal">
+            <Dialog
+                isOpen={sharePreview !== null}
+                title="Share design"
+                onClose={() => setSharePreview(null)}
+                contentClassName="modal-content share-preview-modal"
+            >
+                {sharePreview && (
+                    <>
                         <div className="share-preview-card">
                             <div className="share-preview-iframe">
                                 <iframe srcDoc={buildPreviewDocument(sharePreview.html)} title="Share preview" sandbox="allow-scripts" referrerPolicy="no-referrer" />
@@ -1190,9 +1257,9 @@ export default function App() {
                         >
                             Copy Share Link
                         </button>
-                    </div>
-                </div>
-            )}
+                    </>
+                )}
+            </Dialog>
 
             <SideDrawer
                 isOpen={drawerState.isOpen}
@@ -1274,20 +1341,19 @@ export default function App() {
                                 <div className="history-toolbar">
                                     <input
                                         className="history-search"
+                                        aria-label="Search saved projects"
                                         value={historyQuery}
                                         onChange={(e) => setHistoryQuery(e.target.value)}
                                         placeholder="Search prompts…"
                                     />
-                                    <button className={`chip ${favoritesOnly ? 'active' : ''}`} onClick={() => setFavoritesOnly((v) => !v)}>
+                                    <button className={`chip ${favoritesOnly ? 'active' : ''}`} onClick={() => setFavoritesOnly((v) => !v)} aria-pressed={favoritesOnly}>
                                         <StarIcon filled={favoritesOnly} /> Favorites
                                     </button>
                                 </div>
                                 <div className="history-actions">
                                     <button onClick={() => {
-                                        clearAllSessions();
-                                        setHistoryByArtifact(new Map());
-                                        setDrawerState(s => ({ ...s, isOpen: false }));
-                                        showToast('Cleared');
+                                        setDrawerState((state) => ({ ...state, isOpen: false }));
+                                        setPendingDestructiveAction({ kind: 'clear-history' });
                                     }}>
                                         Clear all
                                     </button>
@@ -1325,9 +1391,10 @@ export default function App() {
                                                     className="history-delete-btn"
                                                     onClick={(e) => {
                                                         e.stopPropagation();
-                                                        deleteSession(s.id);
-                                                        showToast('Session deleted');
+                                                        setDrawerState((state) => ({ ...state, isOpen: false }));
+                                                        setPendingDestructiveAction({ kind: 'delete-session', sessionId: s.id });
                                                     }}
+                                                    aria-label={`Delete project: ${s.prompt}`}
                                                     title="Delete session"
                                                 >
                                                     ×
@@ -1512,7 +1579,7 @@ export default function App() {
                 onToggleXray={() => setVisualXrayEnabled(v => !v)}
             />
 
-            <div className="immersive-app">
+            <main className="immersive-app">
                 <DottedGlowBackground
                     gap={24}
                     radius={1.5}
@@ -1627,6 +1694,7 @@ export default function App() {
                                 className={`visual-edit-btn ${mode === 'visual' ? 'active' : ''}`}
                                 onClick={() => mode === 'visual' ? setMode('chat') : handleEnterVisualMode()}
                                 title={mode === 'visual' ? 'Exit Visual' : 'Visual edits'}
+                                aria-label={mode === 'visual' ? 'Exit visual editing' : 'Enter visual editing'}
                             >
                                 <EditIcon />
                             </button>
@@ -1637,6 +1705,7 @@ export default function App() {
                                 <label className="attach-btn" title={referenceImages.length >= referenceLimit ? 'Reference limit reached' : 'Attach references'}>
                                     <input
                                         type="file"
+                                        aria-label="Attach reference images"
                                         accept="image/png,image/webp,image/jpeg"
                                         multiple
                                         onChange={(e) => {
@@ -1676,10 +1745,11 @@ export default function App() {
                                         onChange={(e) => setInputValue(e.target.value)}
                                         onKeyDown={handleKeyDown}
                                         disabled={isLoading}
+                                        aria-label={focusedArtifactIndex === null ? 'Describe the interface to generate' : 'Describe a change to this design'}
                                     />
                                 </>
                             ) : (
-                                <div className="loading-indicator">
+                                <div className="loading-indicator" role="status" aria-live="polite">
                                     <span className="loading-text">{currentSession?.prompt}</span>
                                     <ThinkingIcon />
                                 </div>
@@ -1687,17 +1757,17 @@ export default function App() {
                         </div>
 
                         {!isLoading ? (
-                            <button className="send-btn" onClick={() => handleSendMessage()} disabled={!inputValue.trim()}>
+                            <button className="send-btn" onClick={() => handleSendMessage()} disabled={!inputValue.trim()} aria-label="Send prompt">
                                 <ArrowUpIcon />
                             </button>
                         ) : (
-                            <button className="send-btn" onClick={stopGeneration}>
+                            <button className="send-btn" onClick={stopGeneration} aria-label="Stop generation">
                                 <StopIcon />
                             </button>
                         )}
                     </div>
                 </div>
-            </div>
+            </main>
         </>
     );
 }

@@ -62,7 +62,10 @@
     font-weight: 500;
     padding: 6px 10px;
     border-radius: var(--radius-sm);
-    transition: all var(--transition-fast);
+
+    transition-property: var(--interactive-transition-properties);
+    transition-duration: 150ms;
+    transition-timing-function: var(--transition-easing);
 }
 
 .back-to-chat:hover {
@@ -157,7 +160,10 @@
     border-radius: var(--radius-sm);
     font-size: 13px;
     color: var(--text-primary);
-    transition: all var(--transition-fast);
+
+    transition-property: var(--interactive-transition-properties);
+    transition-duration: 150ms;
+    transition-timing-function: var(--transition-easing);
 }
 
 .property-input:focus {
@@ -179,7 +185,10 @@
     font-size: 13px;
     color: var(--text-primary);
     resize: vertical;
-    transition: all var(--transition-fast);
+
+    transition-property: var(--interactive-transition-properties);
+    transition-duration: 150ms;
+    transition-timing-function: var(--transition-easing);
 }
 
 .property-textarea:focus {
@@ -246,7 +255,10 @@
     font-size: 13px;
     font-weight: 500;
     border-radius: var(--radius-sm);
-    transition: all var(--transition-fast);
+
+    transition-property: var(--interactive-transition-properties);
+    transition-duration: 150ms;
+    transition-timing-function: var(--transition-easing);
 }
 
 .sidebar-btn:hover:not(:disabled) {
@@ -300,7 +312,10 @@
     font-size: 12px;
     font-weight: 500;
     border-radius: var(--radius-sm);
-    transition: all var(--transition-fast);
+
+    transition-property: var(--interactive-transition-properties);
+    transition-duration: 150ms;
+    transition-timing-function: var(--transition-easing);
 }
 
 .quick-btn:hover:not(:disabled) {

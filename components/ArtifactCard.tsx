@@ -77,12 +77,21 @@ const ArtifactCard = React.memo(({
         <div
             className={`artifact-card ${isFocused ? 'focused' : ''} ${isStreaming ? 'generating' : ''}`}
             onClick={() => onFocusIndex(artifactIndex)}
+            onKeyDown={(event) => {
+                if (event.key === 'Enter' || event.key === ' ') {
+                    event.preventDefault();
+                    onFocusIndex(artifactIndex);
+                }
+            }}
+            role="button"
+            tabIndex={0}
+            aria-label={`Open ${artifact.styleName} design${isStreaming ? ', generating' : ''}`}
         >
             {/* Header - hidden when focused */}
             <div className="artifact-header">
                 <span className="artifact-style-tag">{artifact.styleName}</span>
                 {isComplete && (
-                    <div className="artifact-status-dot" />
+                    <div className="artifact-status-dot" aria-hidden="true" />
                 )}
             </div>
 
@@ -94,7 +103,7 @@ const ArtifactCard = React.memo(({
                         <pre ref={codeRef} className="code-stream-preview">
                             {artifact.html}
                         </pre>
-                        <div className="generating-indicator">
+                        <div className="generating-indicator" role="status" aria-live="polite">
                             <div className="generating-pulse" />
                             <span>Generating...</span>
                         </div>

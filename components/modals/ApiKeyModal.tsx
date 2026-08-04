@@ -3,7 +3,8 @@
  * With "Remember me" checkbox and key validation
  */
 
-import React from 'react';
+import React, { useRef } from 'react';
+import { Dialog } from './Dialog';
 
 interface ApiKeyModalProps {
     isOpen: boolean;
@@ -34,7 +35,7 @@ export const ApiKeyModal: React.FC<ApiKeyModalProps> = ({
     isValidating,
     validationError,
 }) => {
-    if (!isOpen) return null;
+    const inputRef = useRef<HTMLInputElement>(null);
 
     const handleKeyDown = (e: React.KeyboardEvent) => {
         if (e.key === 'Enter' && !isValidating) {
@@ -43,12 +44,7 @@ export const ApiKeyModal: React.FC<ApiKeyModalProps> = ({
     };
 
     return (
-        <div className="modal-overlay" onClick={onClose}>
-            <div className="modal-content" onClick={(e) => e.stopPropagation()}>
-                <div className="modal-header">
-                    <h2>Gemini API Key</h2>
-                    <button className="modal-close" onClick={onClose}>×</button>
-                </div>
+        <Dialog isOpen={isOpen} title="Gemini API Key" onClose={onClose} initialFocusRef={inputRef}>
                 <div className="modal-body">
                     <p className="modal-description">
                         Enter your Gemini API key to use Flash UI. Get your free API key from{' '}
@@ -58,18 +54,19 @@ export const ApiKeyModal: React.FC<ApiKeyModalProps> = ({
                     </p>
                     <div className="api-key-input-group">
                         <input
+                            ref={inputRef}
                             type="password"
+                            aria-label="Gemini API key"
                             className={`api-key-input ${validationError ? 'error' : ''}`}
                             value={inputValue}
                             onChange={(e) => onInputChange(e.target.value)}
                             placeholder="Enter your Gemini API key..."
                             onKeyDown={handleKeyDown}
-                            autoFocus
                             disabled={isValidating}
                         />
                         {isValidating && <div className="api-key-validating" />}
                         {validationError && (
-                            <div className="api-key-error">{validationError}</div>
+                            <div className="api-key-error" role="alert">{validationError}</div>
                         )}
                     </div>
                     <label className="remember-me-label">
@@ -106,8 +103,7 @@ export const ApiKeyModal: React.FC<ApiKeyModalProps> = ({
                         </button>
                     </div>
                 </div>
-            </div>
-        </div>
+        </Dialog>
     );
 };
 

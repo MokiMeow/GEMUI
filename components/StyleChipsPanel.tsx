@@ -24,7 +24,7 @@ export const StyleChipsPanel: React.FC<StyleChipsPanelProps> = ({
         <div className="style-chips-panel">
             <div className="style-chips-header">
                 <span>Quick Styles</span>
-                <button className="style-chips-close" onClick={onClose}>×</button>
+                <button className="style-chips-close" onClick={onClose} aria-label="Close quick styles">×</button>
             </div>
             <div className="style-chips-grid">
                 {STYLE_CHIPS.map((chip) => (

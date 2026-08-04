@@ -59,8 +59,9 @@ export const ImageGeneratorPanel: React.FC<ImageGeneratorPanelProps> = ({
     return (
         <div className="image-gen">
             <div className="image-gen-form">
-                <label className="image-gen-label">Prompt</label>
+                <label className="image-gen-label" htmlFor="image-generation-prompt">Prompt</label>
                 <textarea
+                    id="image-generation-prompt"
                     className="image-gen-textarea"
                     value={prompt}
                     onChange={(e) => onPromptChange(e.target.value)}
@@ -71,9 +72,10 @@ export const ImageGeneratorPanel: React.FC<ImageGeneratorPanelProps> = ({
 
                 <div className="image-gen-row">
                     <div className="image-gen-field">
-                        <label className="image-gen-label">Model</label>
+                        <label className="image-gen-label" htmlFor="image-generation-model">Model</label>
                         <div className="image-gen-select-wrap" data-disabled={isLoading ? 'true' : 'false'}>
                             <select
+                                id="image-generation-model"
                                 className="image-gen-select"
                                 value={model}
                                 onChange={(e) => onModelChange(e.target.value as ImageGenModel)}
@@ -86,9 +88,10 @@ export const ImageGeneratorPanel: React.FC<ImageGeneratorPanelProps> = ({
                         </div>
                     </div>
                     <div className="image-gen-field">
-                        <label className="image-gen-label">Aspect</label>
+                        <label className="image-gen-label" htmlFor="image-generation-aspect">Aspect</label>
                         <div className="image-gen-select-wrap" data-disabled={isLoading ? 'true' : 'false'}>
                             <select
+                                id="image-generation-aspect"
                                 className="image-gen-select"
                                 value={aspectRatio}
                                 onChange={(e) => onAspectRatioChange(e.target.value as ImageGenAspectRatio)}
@@ -101,9 +104,10 @@ export const ImageGeneratorPanel: React.FC<ImageGeneratorPanelProps> = ({
                         </div>
                     </div>
                     <div className="image-gen-field">
-                        <label className="image-gen-label">Size</label>
+                        <label className="image-gen-label" htmlFor="image-generation-size">Size</label>
                         <div className="image-gen-select-wrap" data-disabled={isLoading ? 'true' : 'false'}>
                             <select
+                                id="image-generation-size"
                                 className="image-gen-select"
                                 value={resolution}
                                 onChange={(e) => onResolutionChange(e.target.value as ImageGenResolution)}

@@ -98,7 +98,8 @@
 }
 
 .image-gen-select:focus {
-    outline: none;
+    outline: 2px solid transparent;
+    outline-offset: 2px;
     border-color: rgba(255, 255, 255, 0.16);
     background: rgba(255, 255, 255, 0.06);
 }
@@ -125,7 +126,10 @@
     font-size: 13px;
     font-weight: 600;
     letter-spacing: -0.01em;
-    transition: all var(--transition-fast);
+
+    transition-property: var(--interactive-transition-properties);
+    transition-duration: 150ms;
+    transition-timing-function: var(--transition-easing);
 }
 
 .image-gen-btn:hover {

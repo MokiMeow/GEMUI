@@ -36,10 +36,17 @@ export const useSessionStorage = (store: ArtifactStore = artifactStore) => {
         return () => window.clearTimeout(timeout);
     }, [currentSessionIndex, isHydrated, sessions, store]);
 
-    const clearAllSessions = useCallback(() => {
+    const clearAllSessions = useCallback(async () => {
         setSessions([]);
         setCurrentSessionIndex(-1);
-        void store.clear().catch(() => setPersistenceError('Saved projects could not be cleared.'));
+        try {
+            await store.clear();
+            setPersistenceError(null);
+            return true;
+        } catch {
+            setPersistenceError('Saved projects could not be cleared.');
+            return false;
+        }
     }, [store]);
 
     const deleteSession = useCallback((sessionId: string) => {

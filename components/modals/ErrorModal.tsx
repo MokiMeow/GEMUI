@@ -4,6 +4,7 @@
 
 import React, { useState, useEffect } from 'react';
 import { ErrorModalState } from '../../hooks/useErrorModal';
+import { Dialog } from './Dialog';
 
 interface ErrorModalProps {
     state: ErrorModalState;
@@ -42,20 +43,19 @@ export const ErrorModal: React.FC<ErrorModalProps> = ({
         return () => window.clearTimeout(resetTimer);
     }, [state.retryIn, state.show]);
 
-    if (!state.show) return null;
-
     const canRetry = !state.retryIn || countdown === null;
 
     return (
-        <div className="modal-overlay" onClick={onClose}>
-            <div className="modal-content error-modal" onClick={(e) => e.stopPropagation()}>
-                <div className="modal-header error">
-                    <div className="error-icon">⚠️</div>
-                    <h2>{state.title}</h2>
-                    <button className="modal-close" onClick={onClose}>×</button>
-                </div>
+        <Dialog
+            isOpen={state.show}
+            title={state.title}
+            onClose={onClose}
+            contentClassName="modal-content error-modal"
+            headerClassName="modal-header error"
+            headerPrefix={<div className="error-icon" aria-hidden="true">!</div>}
+        >
                 <div className="modal-body">
-                    <p className="error-message">{state.message}</p>
+                    <p className="error-message" role="alert">{state.message}</p>
                     {countdown !== null && (
                         <div className="retry-timer">
                             <span>⏱️</span> You can retry in {countdown} seconds
@@ -85,8 +85,7 @@ export const ErrorModal: React.FC<ErrorModalProps> = ({
                         )}
                     </div>
                 </div>
-            </div>
-        </div>
+        </Dialog>
     );
 };
 

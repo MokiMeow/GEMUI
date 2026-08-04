@@ -53,15 +53,20 @@ export const PromptHistory: React.FC<PromptHistoryProps> = ({
                 onClick={() => setIsOpen(!isOpen)}
                 disabled={disabled}
                 title="Recent prompts"
+                aria-label="Recent prompts"
+                aria-expanded={isOpen}
+                aria-haspopup="menu"
+                aria-controls="recent-prompts-menu"
             >
                 <HistoryIcon />
             </button>
             {isOpen && (
-                <div className="prompt-history-dropdown">
+                <div id="recent-prompts-menu" className="prompt-history-dropdown" role="menu">
                     <div className="prompt-history-header">Recent Prompts</div>
                     <div className="prompt-history-list">
                         {uniquePrompts.map((prompt, index) => (
                             <button
+                                role="menuitem"
                                 key={index}
                                 className="prompt-history-item"
                                 onClick={() => {

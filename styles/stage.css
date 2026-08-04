@@ -24,7 +24,9 @@
     z-index: 1;
     opacity: 1;
     transform: scale(1);
-    transition: all 0.6s cubic-bezier(0.4, 0, 0.2, 1);
+    transition-property: var(--interactive-transition-properties);
+    transition-duration: 0.6s;
+    transition-timing-function: var(--transition-easing);
     padding: 24px;
 }
 
@@ -70,7 +72,10 @@
     font-size: 14px;
     font-weight: 500;
     border-radius: var(--radius-full);
-    transition: all var(--transition-base);
+
+    transition-property: var(--interactive-transition-properties);
+    transition-duration: 200ms;
+    transition-timing-function: var(--transition-easing);
     animation: fadeInUp 0.8s ease-out 0.2s backwards;
     cursor: pointer;
 }
@@ -134,7 +139,10 @@
     font-size: 13px;
     font-weight: 500;
     border-radius: var(--radius-full);
-    transition: all var(--transition-base);
+
+    transition-property: var(--interactive-transition-properties);
+    transition-duration: 200ms;
+    transition-timing-function: var(--transition-easing);
     cursor: pointer;
 }
 
@@ -155,7 +163,10 @@
     font-size: 12px;
     color: var(--text-muted);
     text-decoration: none;
-    transition: all var(--transition-fast);
+
+    transition-property: var(--interactive-transition-properties);
+    transition-duration: 150ms;
+    transition-timing-function: var(--transition-easing);
 }
 
 .api-key-prompt-link:hover {
@@ -208,7 +219,9 @@
     border-radius: var(--radius-lg);
     overflow: hidden;
     cursor: pointer;
-    transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+    transition-property: var(--interactive-transition-properties);
+    transition-duration: 0.3s;
+    transition-timing-function: var(--transition-easing);
     display: flex;
     flex-direction: column;
     animation: cardEnter 0.5s ease-out backwards;
@@ -298,7 +311,9 @@
     opacity: 0;
     pointer-events: none;
     transform: scale(0.9);
-    transition: all 0.4s cubic-bezier(0.4, 0, 0.2, 1);
+    transition-property: var(--interactive-transition-properties);
+    transition-duration: 0.4s;
+    transition-timing-function: var(--transition-easing);
 }
 
 .stage-container.mode-focus .artifact-card,
@@ -421,7 +436,10 @@
     z-index: 200;
     opacity: 0;
     transform: translateY(8px);
-    transition: all var(--transition-fast);
+
+    transition-property: var(--interactive-transition-properties);
+    transition-duration: 150ms;
+    transition-timing-function: var(--transition-easing);
     pointer-events: none;
 }
 
@@ -455,7 +473,10 @@
     background: transparent;
     border-radius: var(--radius-sm);
     color: var(--text-secondary);
-    transition: all var(--transition-fast);
+
+    transition-property: var(--interactive-transition-properties);
+    transition-duration: 150ms;
+    transition-timing-function: var(--transition-easing);
 }
 
 .toolbar-btn:hover {
