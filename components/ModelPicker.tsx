@@ -98,7 +98,6 @@ export const ModelPicker = ({
                 aria-expanded={open}
                 aria-haspopup="dialog"
             >
-                <span className="model-provider-dot" data-provider={selected.provider} aria-hidden="true" />
                 <span className="model-picker-label">{selected.shortLabel}</span>
                 <ChevronIcon open={open} />
             </button>

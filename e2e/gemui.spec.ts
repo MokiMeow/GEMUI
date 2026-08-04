@@ -150,15 +150,48 @@ test('hydrates local projects before importing a v2 share and keeps dialogs keyb
     await expect(page.getByRole('textbox', { name: 'Describe a change to this design' })).toBeFocused();
 });
 
-test('keeps compact generation controls readable and uses one accessible focus ring', async ({ page }) => {
+test('opens on the landing screen while keeping saved projects in History', async ({ page }) => {
+    const persisted = {
+        sessions: [{
+            id: 'saved', prompt: 'Saved local project', timestamp: 1,
+            artifacts: [{ id: 'saved-artifact', styleName: 'Saved direction', html: artifactHtml, status: 'complete' }],
+        }],
+        currentSessionIndex: 0,
+    };
+    await page.addInitScript((legacy) => {
+        localStorage.setItem('flash-ui:privacy-consent', 'true');
+        localStorage.setItem('flash-ui:sessions:v1', JSON.stringify(legacy));
+    }, persisted);
+    await page.goto('/');
+
+    await expect(page.getByRole('textbox', { name: 'Describe the interface to generate' })).toBeVisible();
+    await expect(page.getByText('Creative UI generation in a flash')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Open Saved direction design' })).toBeHidden();
+    await page.getByRole('button', { name: 'History' }).click();
+    await expect(page.getByText('Saved local project')).toBeVisible();
+});
+
+test('keeps long prompts readable and uses restrained composer controls', async ({ page }) => {
     await prepareApp(page);
     await page.goto('/');
 
     const prompt = page.getByRole('textbox', { name: 'Describe the interface to generate' });
+    expect(await prompt.evaluate((element) => element.tagName)).toBe('TEXTAREA');
+    await prompt.fill('Create a calm portfolio dashboard with a detailed holdings table, clear risk indicators, a compact watchlist, and responsive navigation that remains easy to scan on a laptop.');
+    expect(await prompt.evaluate((element) => element.scrollHeight > 46 && getComputedStyle(element).whiteSpace === 'pre-wrap')).toBe(true);
+
+    await page.locator('.stage-container').click({ position: { x: 300, y: 260 } });
+    const inputContainer = page.locator('.input-container');
+    const restingShadow = await inputContainer.evaluate((element) => getComputedStyle(element).boxShadow);
     await prompt.focus();
     await expect(prompt).toHaveCSS('outline-style', 'none');
-    const inputContainer = page.locator('.input-container');
-    expect(await inputContainer.evaluate((element) => getComputedStyle(element).boxShadow)).not.toBe('none');
+    expect(await inputContainer.evaluate((element) => getComputedStyle(element).boxShadow)).toBe(restingShadow);
+
+    const addImage = page.getByText('Add image', { exact: true });
+    await expect(addImage).toBeVisible();
+    const addImageBox = await addImage.locator('..').boundingBox();
+    expect(addImageBox).not.toBeNull();
+    expect(addImageBox?.width || 0).toBeGreaterThan(addImageBox?.height || 0);
 
     await page.getByRole('button', { name: /Model: Gemini 3.6 Flash/i }).click();
     const modelDialog = page.getByRole('dialog', { name: 'Choose generation model' });
@@ -176,6 +209,9 @@ test('keeps compact generation controls readable and uses one accessible focus r
     expect((modelBox?.y || 0) + (modelBox?.height || 0)).toBeLessThanOrEqual((aspectBox?.y || 0) + 2);
     expect(modelBox?.width || 0).toBeGreaterThan(aspectBox?.width || 0);
     expect(await modelField.getByRole('radiogroup').evaluate((element) => element.clientWidth >= 300)).toBe(true);
+    await expect(modelField.getByRole('radio', { name: /GPT Image 2/i })).toBeVisible();
+    const drawerAccessibility = await new AxeBuilder({ page }).include('.drawer-content').analyze();
+    expect(drawerAccessibility.violations.filter((violation) => violation.impact === 'serious' || violation.impact === 'critical')).toEqual([]);
 });
 
 test('opens a clean share without editor chrome, prompt, or a close control', async ({ page }) => {

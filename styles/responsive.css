@@ -138,24 +138,21 @@
     }
 
     .input-container {
-        padding: 6px 8px;
-        gap: 6px;
-        border-radius: 20px;
+        padding: 9px;
+        border-radius: 16px;
     }
 
-    .visual-edit-btn {
-        width: 32px;
-        height: 32px;
+    .composer-toolbar {
+        align-items: flex-start;
     }
 
-    .send-btn {
-        width: 34px;
-        height: 34px;
+    .composer-key-hint {
+        display: none;
     }
 
-    .attach-btn {
-        width: 32px;
-        height: 32px;
+    .composer-tools {
+        max-width: 100%;
+        flex-wrap: wrap;
     }
 
     .attachment-tray {
@@ -169,16 +166,6 @@
     .attachment-preview {
         width: 38px;
         height: 38px;
-    }
-
-    /* Hide tab hint on mobile */
-    .tab-hint {
-        display: none;
-    }
-
-    /* Input placeholder text smaller */
-    .input-placeholder {
-        font-size: 13px;
     }
 
     /* Action menu - safe area aware */

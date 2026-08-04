@@ -5,8 +5,17 @@
  */
 
 import React, { useState, useCallback, useEffect, useRef } from 'react';
-import type { GeneratedImage, ImageGenAspectRatio, ImageGenModel, ImageGenResolution } from './components/ImageGeneratorPanel';
+import type {
+    GeneratedImage,
+    ImageGenAspectRatio,
+    ImageGenModel,
+    ImageGenResolution,
+    OpenAIImageQuality,
+    OpenAIImageSize,
+} from './components/ImageGeneratorPanel';
 import { createGeminiClient } from './services/gemini/client';
+import { generateOpenAIImage } from './services/images/client';
+import { getImageGenerationModel } from './services/images/models';
 import { createTextClient, ProviderRequestError } from './services/ai/client';
 import {
     DEFAULT_TEXT_MODEL_ID,
@@ -14,7 +23,6 @@ import {
     isTextModelId,
     type TextModelId,
 } from './services/ai/models';
-import { getImageModel } from './services/gemini/models';
 import { createDesignBriefFromPrompt } from './services/gemini/prompts';
 import { FALLBACK_DESIGN_DIRECTIONS, type DesignDirection } from './services/gemini/schemas';
 import { buildPreviewDocument } from './services/artifacts/previewPolicy';
@@ -100,9 +108,11 @@ import {
 } from './flashHtml';
 
 // Icons for input bar
-const PlusIcon = () => (
+const ImageIcon = () => (
     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-        <line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>
+        <rect x="3" y="4" width="18" height="16" rx="2" />
+        <circle cx="8.5" cy="9" r="1.5" />
+        <path d="m21 15-5-5L5 20" />
     </svg>
 );
 
@@ -269,6 +279,8 @@ export default function App() {
     const [imageGenModel, setImageGenModel] = useState<ImageGenModel>('gemini-3.1-flash-image');
     const [imageGenAspectRatio, setImageGenAspectRatio] = useState<ImageGenAspectRatio>('16:9');
     const [imageGenResolution, setImageGenResolution] = useState<ImageGenResolution>('2K');
+    const [openAIImageSize, setOpenAIImageSize] = useState<OpenAIImageSize>('1536x1024');
+    const [openAIImageQuality, setOpenAIImageQuality] = useState<OpenAIImageQuality>('medium');
     const [generatedImages, setGeneratedImages] = useState<GeneratedImage[]>([]);
     const [isImageLoading, setIsImageLoading] = useState<boolean>(false);
     const [imageGenError, setImageGenError] = useState<string | null>(null);
@@ -279,7 +291,7 @@ export default function App() {
     const [historyByArtifact, setHistoryByArtifact] = useState(
         () => new Map<string, { past: string[]; future: string[] }>(),
     );
-    const inputRef = useRef<HTMLInputElement>(null);
+    const inputRef = useRef<HTMLTextAreaElement>(null);
     const gridScrollRef = useRef<HTMLDivElement>(null);
     const figmaExportControllerRef = useRef<FigmaExportController | null>(null);
     const figmaExportStartedRef = useRef(false);
@@ -300,6 +312,14 @@ export default function App() {
 
     // Focus input on mount
     useEffect(() => { inputRef.current?.focus(); }, []);
+
+    // Keep short prompts compact while longer instructions wrap into a readable block.
+    useEffect(() => {
+        const input = inputRef.current;
+        if (!input) return;
+        input.style.height = 'auto';
+        input.style.height = `${Math.min(input.scrollHeight, 120)}px`;
+    }, [inputValue, focusedArtifactIndex]);
 
     // Match the landing/workspace mode after the asynchronous local project load.
     useEffect(() => {
@@ -527,7 +547,7 @@ export default function App() {
     });
 
     // Reference image handlers
-    const referenceLimit = getImageModel(imageGenModel).maxReferences;
+    const referenceLimit = 14;
     const onReferenceFiles = async (files: File[]) => {
         if (files.length === 0) return;
         const available = Math.max(0, referenceLimit - referenceImages.length);
@@ -944,8 +964,8 @@ export default function App() {
         handleSendMessage(currentPrompt);
     };
 
-    const handleKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
-        if (event.key === 'Enter' && !isLoading) {
+    const handleKeyDown = (event: React.KeyboardEvent<HTMLTextAreaElement>) => {
+        if (event.key === 'Enter' && !event.shiftKey && !isLoading) {
             event.preventDefault();
             handleSendMessage();
         } else if (event.key === 'Tab' && !inputValue && !isLoading) {
@@ -1257,9 +1277,10 @@ export default function App() {
         const prompt = imageGenPrompt.trim();
         if (!prompt || isImageLoading) return;
 
-        const googleApiKey = getKey('google');
-        if (!googleApiKey) {
-            openApiKeyModal('google');
+        const selectedImageModel = getImageGenerationModel(imageGenModel);
+        const providerApiKey = getKey(selectedImageModel.provider);
+        if (!providerApiKey) {
+            openApiKeyModal(selectedImageModel.provider);
             return;
         }
 
@@ -1267,15 +1288,18 @@ export default function App() {
         setIsImageLoading(true);
         const controller = new AbortController();
         try {
-            const client = createGeminiClient(googleApiKey);
-            const resp = await client.generateImage({
-                model: imageGenModel,
-                prompt,
-                aspectRatio: imageGenAspectRatio,
-                imageSize: imageGenResolution,
-            }, controller.signal);
-
-            const images = extractInlineImages(resp);
+            const images = selectedImageModel.provider === 'openai'
+                ? (await generateOpenAIImage(providerApiKey, {
+                    prompt,
+                    size: openAIImageSize,
+                    quality: openAIImageQuality,
+                }, controller.signal)).map((image) => ({ mimeType: image.mimeType, data: image.base64 }))
+                : extractInlineImages(await createGeminiClient(providerApiKey).generateImage({
+                    model: imageGenModel as 'gemini-3.1-flash-image' | 'gemini-3-pro-image',
+                    prompt,
+                    aspectRatio: imageGenAspectRatio,
+                    imageSize: imageGenResolution,
+                }, controller.signal));
             if (images.length === 0) {
                 setImageGenError('No image returned. Try a different prompt/model, and verify your API key has access to image generation.');
                 return;
@@ -1740,6 +1764,8 @@ export default function App() {
                         model={imageGenModel}
                         aspectRatio={imageGenAspectRatio}
                         resolution={imageGenResolution}
+                        openAIImageSize={openAIImageSize}
+                        openAIImageQuality={openAIImageQuality}
                         isLoading={isImageLoading}
                         error={imageGenError}
                         images={generatedImages}
@@ -1747,6 +1773,8 @@ export default function App() {
                         onModelChange={setImageGenModel}
                         onAspectRatioChange={setImageGenAspectRatio}
                         onResolutionChange={setImageGenResolution}
+                        onOpenAIImageSizeChange={setOpenAIImageSize}
+                        onOpenAIImageQualityChange={setOpenAIImageQuality}
                         onGenerate={handleGenerateImage}
                         onUseAsReference={useGeneratedImageAsReference}
                         onDownload={downloadGeneratedImage}
@@ -1924,7 +1952,7 @@ export default function App() {
                         onSurpriseMe={handleSurpriseMe}
                     />
 
-                    {sessions.map((session, sIndex) => {
+                    {currentSessionIndex >= 0 && sessions.map((session, sIndex) => {
                         let positionClass = 'hidden';
                         if (sIndex === currentSessionIndex) positionClass = 'active-session';
                         else if (sIndex < currentSessionIndex) positionClass = 'past-session';
@@ -2021,88 +2049,88 @@ export default function App() {
                         />
                     )}
                     <div className={`input-container ${isLoading ? 'loading' : ''}`}>
-                        {focusedArtifactIndex !== null && (
-                            <button
-                                className={`visual-edit-btn ${mode === 'visual' ? 'active' : ''}`}
-                                onClick={() => mode === 'visual' ? setMode('chat') : handleEnterVisualMode()}
-                                title={mode === 'visual' ? 'Exit Visual' : 'Visual edits'}
-                                aria-label={mode === 'visual' ? 'Exit visual editing' : 'Enter visual editing'}
-                            >
-                                <EditIcon />
-                            </button>
-                        )}
-
-                        {focusedArtifactIndex === null && (
-                            <>
-                                <label className="attach-btn" title={referenceImages.length >= referenceLimit ? 'Reference limit reached' : 'Attach references'}>
-                                    <input
-                                        type="file"
-                                        aria-label="Attach reference images"
-                                        accept="image/png,image/webp,image/jpeg"
-                                        multiple
-                                        onChange={(e) => {
-                                            const files = e.target.files;
-                                            if (files) void onReferenceFiles(Array.from(files));
-                                            e.target.value = '';
-                                        }}
-                                        disabled={isLoading || referenceImages.length >= referenceLimit}
+                        <div className="composer-primary">
+                            <div className="input-field-wrap">
+                                {!isLoading ? (
+                                    <textarea
+                                        ref={inputRef}
+                                        className="input-field"
+                                        value={inputValue}
+                                        placeholder={placeholders[placeholderIndex]}
+                                        rows={1}
+                                        onChange={(event) => setInputValue(event.target.value)}
+                                        onKeyDown={handleKeyDown}
+                                        disabled={isLoading}
+                                        aria-label={focusedArtifactIndex === null ? 'Describe the interface to generate' : 'Describe a change to this design'}
                                     />
-                                    <PlusIcon />
-                                </label>
+                                ) : (
+                                    <div className="loading-indicator" role="status" aria-live="polite">
+                                        <span className="loading-text">{currentSession?.prompt || lastPrompt}</span>
+                                        <ThinkingIcon />
+                                    </div>
+                                )}
+                            </div>
 
-                                <InputOptionsMenu
-                                    prompts={sessions.map(s => s.prompt)}
-                                    selectedTheme={selectedTheme}
-                                    onSelectPrompt={(prompt) => setInputValue(prompt)}
-                                    onSelectTheme={(theme) => setSelectedTheme(theme)}
-                                    disabled={isLoading}
-                                />
+                            {!isLoading ? (
+                                <button className="send-btn" onClick={() => handleSendMessage()} disabled={!inputValue.trim()} aria-label="Send prompt">
+                                    <ArrowUpIcon />
+                                </button>
+                            ) : (
+                                <button className="send-btn" onClick={stopGeneration} aria-label="Stop generation">
+                                    <StopIcon />
+                                </button>
+                            )}
+                        </div>
+
+                        <div className="composer-toolbar">
+                            <div className="composer-tools">
+                                {focusedArtifactIndex !== null ? (
+                                    <button
+                                        className={`visual-edit-btn ${mode === 'visual' ? 'active' : ''}`}
+                                        onClick={() => mode === 'visual' ? setMode('chat') : handleEnterVisualMode()}
+                                        title={mode === 'visual' ? 'Exit visual editing' : 'Edit the design visually'}
+                                        aria-label={mode === 'visual' ? 'Exit visual editing' : 'Enter visual editing'}
+                                    >
+                                        <EditIcon />
+                                        <span>{mode === 'visual' ? 'Exit visual' : 'Visual edit'}</span>
+                                    </button>
+                                ) : (
+                                    <>
+                                        <label className="attach-btn" title={referenceImages.length >= referenceLimit ? 'Reference limit reached' : 'Add reference images'}>
+                                            <input
+                                                type="file"
+                                                aria-label="Attach reference images"
+                                                accept="image/png,image/webp,image/jpeg"
+                                                multiple
+                                                onChange={(event) => {
+                                                    const files = event.target.files;
+                                                    if (files) void onReferenceFiles(Array.from(files));
+                                                    event.target.value = '';
+                                                }}
+                                                disabled={isLoading || referenceImages.length >= referenceLimit}
+                                            />
+                                            <ImageIcon />
+                                            <span>Add image</span>
+                                        </label>
+
+                                        <InputOptionsMenu
+                                            prompts={sessions.map((session) => session.prompt)}
+                                            selectedTheme={selectedTheme}
+                                            onSelectPrompt={(prompt) => setInputValue(prompt)}
+                                            onSelectTheme={(theme) => setSelectedTheme(theme)}
+                                            disabled={isLoading}
+                                        />
+                                    </>
+                                )}
 
                                 <ModelPicker
                                     value={textModelId}
                                     connectedProviders={connectedProviders}
                                     onChange={chooseTextModel}
                                 />
-                            </>
-                        )}
-
-                        <div className="input-field-wrap">
-                            {!isLoading ? (
-                                <>
-                                    {!inputValue && (
-                                        <div className="input-placeholder" key={placeholderIndex}>
-                                            <span>{placeholders[placeholderIndex]}</span>
-                                            <span className="tab-hint">Tab</span>
-                                        </div>
-                                    )}
-                                    <input
-                                        ref={inputRef}
-                                        className="input-field"
-                                        type="text"
-                                        value={inputValue}
-                                        onChange={(e) => setInputValue(e.target.value)}
-                                        onKeyDown={handleKeyDown}
-                                        disabled={isLoading}
-                                        aria-label={focusedArtifactIndex === null ? 'Describe the interface to generate' : 'Describe a change to this design'}
-                                    />
-                                </>
-                            ) : (
-                                <div className="loading-indicator" role="status" aria-live="polite">
-                                    <span className="loading-text">{currentSession?.prompt}</span>
-                                    <ThinkingIcon />
-                                </div>
-                            )}
+                            </div>
+                            <span className="composer-key-hint">Enter to send · Shift + Enter for a new line</span>
                         </div>
-
-                        {!isLoading ? (
-                            <button className="send-btn" onClick={() => handleSendMessage()} disabled={!inputValue.trim()} aria-label="Send prompt">
-                                <ArrowUpIcon />
-                            </button>
-                        ) : (
-                            <button className="send-btn" onClick={stopGeneration} aria-label="Stop generation">
-                                <StopIcon />
-                            </button>
-                        )}
                     </div>
                 </div>
             </main>

@@ -84,6 +84,7 @@ export const InputOptionsMenu: React.FC<InputOptionsMenuProps> = ({
                 aria-haspopup="dialog"
             >
                 <SlidersIcon />
+                <span>Options</span>
             </button>
             {isOpen && (
                 <div className="input-options-dropdown" role="dialog" aria-label="Prompt and theme options">
