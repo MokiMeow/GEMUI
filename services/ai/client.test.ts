@@ -279,7 +279,16 @@ describe('provider text client', () => {
             content: [{ type: 'text', text: '{"ops":[{"type":"setText","id":"node-1","text":"Updated"}]}' }],
         }));
         const client = createTextClient({ modelId: 'claude-sonnet-5', apiKey: 'anthropic-test', fetcher });
-        await client.editArtifact({ selectedId: 'node-1', selectedOuterHtml: '<p>Old</p>', instruction: 'Update' }, new AbortController().signal);
+        await client.editArtifact({
+            selectedId: 'node-1',
+            selectedOuterHtml: '<p data-flashui-id="node-1">Old</p>',
+            selectedComputedStyles: { fontSize: '16px' },
+            currentHtml: '<!doctype html><html><body><p data-flashui-id="node-1">Old</p></body></html>',
+            projectPrompt: 'Create a useful page',
+            direction,
+            memory: [],
+            instruction: 'Update',
+        }, new AbortController().signal);
 
         expect(fetcher.mock.calls[0][0]).toBe('https://api.anthropic.com/v1/messages');
         expect(fetcher.mock.calls[0][0]).not.toContain('anthropic-test');

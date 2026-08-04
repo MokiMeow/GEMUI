@@ -32,6 +32,17 @@ interface StructuredPromptRequest extends PromptRequest {
   responseSchema: Record<string, unknown>;
 }
 
+export interface VisualEditRequestInput {
+  selectedId: string;
+  selectedOuterHtml: string;
+  selectedComputedStyles: Partial<Record<string, string>>;
+  currentHtml: string;
+  projectPrompt: string;
+  direction: DesignDirection;
+  memory?: string[];
+  instruction: string;
+}
+
 export const FLASH_UI_SYSTEM_INSTRUCTION = `You are Flash UI, a senior product designer and frontend engineer.
 Ground every visual decision in the supplied subject, audience, content, and primary task.
 Prefer clear information architecture, realistic copy, semantic HTML, accessibility, and responsive behavior over decorative trends.
@@ -154,18 +165,29 @@ Treat project memory as prior user decisions for this artifact. The newest instr
 Unless the instruction explicitly requests structural change, preserve content and functional behavior. Preserve the visual identity too. Keep the complete-document, responsive, accessibility, reference, and reduced-motion contracts. Return raw HTML only.`,
 });
 
-export const buildVisualEditRequest = (input: {
-  selectedId: string;
-  selectedOuterHtml: string;
-  instruction: string;
-}): StructuredPromptRequest => ({
+export const buildVisualEditRequest = (input: VisualEditRequestInput): StructuredPromptRequest => ({
   systemInstruction: FLASH_UI_SYSTEM_INSTRUCTION,
   responseSchema: VISUAL_EDIT_SCHEMA,
-  prompt: `## Selected element
+  prompt: `## Project
+Original request: ${input.projectPrompt}
+
+Current direction:
+${JSON.stringify(input.direction, null, 2)}
+
+Project memory:
+${list(input.memory || [])}
+
+## Current complete artifact
+${input.currentHtml}
+
+## Selected element
 ID: ${input.selectedId}
 HTML: ${input.selectedOuterHtml}
+Computed styles:
+${JSON.stringify(input.selectedComputedStyles, null, 2)}
 
 ## Task
 Apply only this instruction to the selected element: ${input.instruction}
-Return one or more schema-valid operations scoped to ID ${input.selectedId}.`,
+Keep every operation scoped to the exact selected ID: ${input.selectedId}
+Use the computed styles and surrounding artifact to interpret relative requests such as quieter, stronger, smaller, or more compact. Prefer setText or setStyle for focused changes. Use replaceOuterHTML only when the instruction requires a structural change, and preserve the selected data-flashui-id. Return one or more schema-valid operations.`,
 });

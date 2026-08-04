@@ -34,6 +34,8 @@ const baseProps = {
     isLoading: false,
     canUndo: true,
     canRedo: false,
+    activeModelLabel: 'GPT Luna',
+    aiFeedback: { tone: 'success' as const, message: 'Changed font size and margin.' },
     onClose: vi.fn(),
     onDraftChange: vi.fn(),
     onAiPromptChange: vi.fn(),
@@ -55,6 +57,8 @@ describe('VisualSidebar', () => {
         expect(screen.getByRole('textbox', { name: /^Text$/ })).toHaveValue('Quarterly revenue');
         expect(screen.getByRole('button', { name: 'Apply appearance' })).toBeEnabled();
         expect(screen.getByRole('textbox', { name: 'Describe one change' })).toBeInTheDocument();
+        expect(screen.getByText('Edits this element with GPT Luna')).toBeInTheDocument();
+        expect(screen.getByText('Changed font size and margin.')).toHaveAttribute('role', 'status');
         expect(screen.getByRole('button', { name: 'Delete selected element' })).toBeInTheDocument();
         expect(screen.queryByText('Quick Actions')).not.toBeInTheDocument();
         expect(screen.queryByText('Spacing')).not.toBeInTheDocument();

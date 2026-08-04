@@ -7,6 +7,7 @@ import {
     buildVariationRequest,
     buildVisualEditRequest,
     type DesignBrief,
+    type VisualEditRequestInput,
 } from './prompts';
 import {
     parseDesignDirections,
@@ -118,11 +119,7 @@ export interface GeminiClient {
         instruction: string;
         memory?: string[];
     }, signal: AbortSignal): Promise<string>;
-    editArtifact(input: {
-        selectedId: string;
-        selectedOuterHtml: string;
-        instruction: string;
-    }, signal: AbortSignal): Promise<VisualEditResponse>;
+    editArtifact(input: VisualEditRequestInput, signal: AbortSignal): Promise<VisualEditResponse>;
     generateImage(input: GenerateImageInput, signal: AbortSignal): Promise<GeminiResponse>;
 }
 

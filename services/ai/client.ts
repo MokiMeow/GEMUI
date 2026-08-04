@@ -4,6 +4,7 @@ import {
     buildVariationRequest,
     buildVisualEditRequest,
     type DesignBrief,
+    type VisualEditRequestInput,
 } from '../gemini/prompts';
 import {
     parseDesignDirections,
@@ -33,11 +34,7 @@ export interface TextClient {
         instruction: string;
         memory?: string[];
     }, signal: AbortSignal): Promise<string>;
-    editArtifact(input: {
-        selectedId: string;
-        selectedOuterHtml: string;
-        instruction: string;
-    }, signal: AbortSignal): Promise<VisualEditResponse>;
+    editArtifact(input: VisualEditRequestInput, signal: AbortSignal): Promise<VisualEditResponse>;
 }
 
 export class ProviderRequestError extends Error {

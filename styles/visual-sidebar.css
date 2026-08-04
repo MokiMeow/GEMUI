@@ -221,6 +221,38 @@
     font-weight: 550;
 }
 
+.visual-ai-scope,
+.visual-ai-hint {
+    margin: 0;
+    color: #85858e;
+    font-size: 10px;
+    line-height: 1.45;
+}
+
+.visual-ai-scope {
+    color: #b0b0b7;
+}
+
+.visual-ai-feedback {
+    padding: 9px 10px;
+    color: #b6b6bd;
+    font-size: 10px;
+    line-height: 1.45;
+    background: #17171a;
+    border: 1px solid #303035;
+    border-radius: 8px;
+}
+
+.visual-ai-feedback.success {
+    color: #bfe3ca;
+    border-color: #31543d;
+}
+
+.visual-ai-feedback.error {
+    color: #e9b0b0;
+    border-color: #5a3538;
+}
+
 .property-input,
 .property-textarea {
     width: 100%;
