@@ -44,4 +44,21 @@ describe('ArtifactCard preview safety', () => {
         expect(frame).toHaveAttribute('sandbox', 'allow-scripts');
         expect(frame.getAttribute('srcdoc')).toContain('Content-Security-Policy');
     });
+
+    it('uses the selected viewport dimensions for preview parity', () => {
+        render(<ArtifactCard
+            artifact={{
+                id: 'mobile-preview',
+                styleName: 'Direction',
+                html: '<!doctype html><html><head><title>Demo</title></head><body>Demo</body></html>',
+                status: 'complete',
+                viewportId: 'mobile',
+            }}
+            artifactIndex={0}
+            isFocused
+            onFocusIndex={vi.fn()}
+        />);
+
+        expect(screen.getByTitle('mobile-preview')).toHaveStyle({ width: '390px', height: '844px' });
+    });
 });

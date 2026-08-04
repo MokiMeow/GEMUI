@@ -12,6 +12,8 @@ import { createDesignBriefFromPrompt } from './services/gemini/prompts';
 import { FALLBACK_DESIGN_DIRECTIONS, type DesignDirection } from './services/gemini/schemas';
 import { buildPreviewDocument } from './services/artifacts/previewPolicy';
 import { normalizeArtifactHtml } from './services/artifacts/validation';
+import { captureArtifactPng } from './services/artifacts/export';
+import { DEFAULT_VIEWPORT_ID, type PreviewViewportId } from './services/artifacts/viewports';
 import {
     appendImagesWithinBudget,
     normalizeReferenceImage,
@@ -59,6 +61,8 @@ import {
     VisualSidebar,
     ImageGeneratorPanel,
     AttachmentTray,
+    ViewportSelector,
+    ExportSheet,
     InputOptionsMenu,
     ApiKeyModal,
     ErrorModal,
@@ -489,6 +493,7 @@ export default function App() {
             styleName: 'Designing...',
             html: '',
             status: 'streaming',
+            viewportId: DEFAULT_VIEWPORT_ID,
         }));
 
         const newSession: Session = {
@@ -1035,6 +1040,34 @@ export default function App() {
         showToast(isFocusedFavorite ? 'Removed favorite' : 'Saved favorite');
     };
 
+    const setArtifactViewport = (viewportId: PreviewViewportId) => {
+        if (!currentSession || !focusedArtifact) return;
+        setSessions((current) => current.map((session) => (
+            session.id === currentSession.id
+                ? {
+                    ...session,
+                    artifacts: session.artifacts.map((artifact) => (
+                        artifact.id === focusedArtifact.id ? { ...artifact, viewportId } : artifact
+                    )),
+                }
+                : session
+        )));
+    };
+
+    const downloadFocusedPng = async () => {
+        if (!focusedArtifact || focusedArtifact.status !== 'complete') return;
+        try {
+            const result = await captureArtifactPng({
+                html: focusedArtifact.html,
+                viewportId: focusedArtifact.viewportId || DEFAULT_VIEWPORT_ID,
+                filename: `gemui-${focusedArtifact.viewportId || DEFAULT_VIEWPORT_ID}.png`,
+            });
+            showToast(result.warnings.length ? `PNG downloaded with ${result.warnings.length} fidelity warning(s)` : 'PNG downloaded');
+        } catch (error) {
+            showToast(error instanceof Error ? error.message : 'PNG capture failed');
+        }
+    };
+
     // New design handler
     const handleNewDesign = () => {
         // Keep existing sessions (history), but start a fresh "page" state.
@@ -1319,6 +1352,45 @@ export default function App() {
                     />
                 )}
 
+                {drawerState.mode === 'export' && (
+                    <ExportSheet
+                        disabled={!focusedArtifact || focusedArtifact.status !== 'complete'}
+                        onDownloadHtml={() => focusedArtifact && downloadHtml('gemui-export.html', focusedArtifact.html)}
+                        onDownloadZip={async () => {
+                            if (!currentSession) return;
+                            try {
+                                await downloadBatchAsZip(
+                                    currentSession.artifacts.filter((artifact) => artifact.status === 'complete' && artifact.html),
+                                    currentSession.prompt,
+                                );
+                                showToast('ZIP downloaded');
+                            } catch {
+                                showToast('ZIP export failed');
+                            }
+                        }}
+                        onDownloadPng={() => void downloadFocusedPng()}
+                        onOpenCodeSandbox={() => focusedArtifact && openInCodeSandbox(focusedArtifact.html)}
+                        onOpenStackBlitz={() => focusedArtifact && openInStackBlitz(focusedArtifact.html)}
+                        onDownloadTokens={() => {
+                            if (!focusedArtifact) return;
+                            downloadTokensAsJson(analyzeArtifactHtml(focusedArtifact.html).tokens);
+                            showToast('Design tokens downloaded');
+                        }}
+                        onExperimentalExport={(id) => {
+                            if (!focusedArtifact) return;
+                            const converters = {
+                                react: convertToReact,
+                                vue: convertToVue,
+                                tailwind: convertToTailwind,
+                                shadcn: convertToShadcn,
+                                mui: convertToMUI,
+                                chakra: convertToChakra,
+                            };
+                            void copyText(converters[id](focusedArtifact.html), `Experimental ${id} export copied`);
+                        }}
+                    />
+                )}
+
                 {drawerState.mode === 'inspect' && (
                     <div>
                         {(() => {
@@ -1469,6 +1541,14 @@ export default function App() {
                         );
                     })}
 
+                    {focusedArtifact && (
+                        <ViewportSelector
+                            value={focusedArtifact.viewportId || DEFAULT_VIEWPORT_ID}
+                            onChange={setArtifactViewport}
+                            disabled={isLoading || focusedArtifact.status !== 'complete'}
+                        />
+                    )}
+
                     <ActionMenu
                         isVisualMode={mode === 'visual'}
                         showStyleChips={showStyleChips}
@@ -1479,7 +1559,10 @@ export default function App() {
                         onToggleVisualMode={() => mode === 'visual' ? setMode('chat') : handleEnterVisualMode()}
                         onToggleStyleChips={() => setShowStyleChips(!showStyleChips)}
                         onToggleFavorite={toggleFavorite}
-                        onToggleExportDropdown={() => setExportDropdownOpen(!exportDropdownOpen)}
+                        onToggleExportDropdown={() => {
+                            setExportDropdownOpen(false);
+                            setDrawerState({ isOpen: true, mode: 'export', title: 'Export', data: null });
+                        }}
                         onToggleMoreDropdown={() => setDropdownOpen(!dropdownOpen)}
                         onCopyHtml={() => {
                             if (focusedArtifact) copyText(focusedArtifact.html, 'HTML copied');
@@ -1572,7 +1655,10 @@ export default function App() {
                         onDownloadAllAsZip={async () => {
                             if (currentSession && currentSession.artifacts.length > 0) {
                                 try {
-                                    await downloadBatchAsZip(currentSession.artifacts, currentSession.prompt);
+                                    await downloadBatchAsZip(
+                                        currentSession.artifacts.filter((artifact) => artifact.status === 'complete' && artifact.html),
+                                        currentSession.prompt,
+                                    );
                                     showToast('ZIP downloaded');
                                 } catch {
                                     showToast('Failed to create ZIP');

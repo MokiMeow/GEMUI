@@ -475,3 +475,54 @@
     margin: 0 4px;
 }
 
+.viewport-selector {
+    position: absolute;
+    top: 16px;
+    left: 50%;
+    z-index: 82;
+    display: flex;
+    gap: 3px;
+    padding: 4px;
+    margin: 0;
+    color: var(--text-secondary);
+    background: rgba(24, 24, 27, 0.88);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 12px;
+    transform: translateX(-50%);
+    backdrop-filter: blur(14px);
+}
+
+.viewport-selector label {
+    display: grid;
+    gap: 1px;
+    min-width: 70px;
+    padding: 6px 8px;
+    text-align: center;
+    border-radius: 8px;
+    cursor: pointer;
+}
+
+.viewport-selector label.active {
+    color: var(--text-primary);
+    background: rgba(255, 255, 255, 0.1);
+}
+
+.viewport-selector input {
+    position: absolute;
+    opacity: 0;
+}
+
+.viewport-selector label:has(input:focus-visible) {
+    outline: 2px solid var(--text-primary);
+    outline-offset: 2px;
+}
+
+.viewport-selector span {
+    font-size: 11px;
+    font-weight: 600;
+}
+
+.viewport-selector small {
+    color: var(--text-tertiary);
+    font-size: 9px;
+}

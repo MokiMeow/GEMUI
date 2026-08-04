@@ -7,6 +7,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Artifact } from '../types';
 import { buildPreviewDocument } from '../services/artifacts/previewPolicy';
+import { getViewport } from '../services/artifacts/viewports';
 
 interface ArtifactCardProps {
     artifact: Artifact;
@@ -15,9 +16,6 @@ interface ArtifactCardProps {
     onFocusIndex: (index: number) => void;
     srcDocOverride?: string;
 }
-
-const GRID_VIEWPORT = { width: 1280, height: 800 };
-const FOCUS_VIEWPORT = { width: 1440, height: 900 };
 
 const ArtifactCard = React.memo(({
     artifact,
@@ -30,6 +28,7 @@ const ArtifactCard = React.memo(({
     const previewRef = useRef<HTMLDivElement>(null);
     const [previewScale, setPreviewScale] = useState(1);
     const rafRef = useRef<number | null>(null);
+    const viewport = getViewport(artifact.viewportId);
 
     // Auto-scroll logic for streaming code
     useEffect(() => {
@@ -42,8 +41,6 @@ const ArtifactCard = React.memo(({
     useEffect(() => {
         const el = previewRef.current;
         if (!el) return;
-        const viewport = isFocused ? FOCUS_VIEWPORT : GRID_VIEWPORT;
-
         const update = () => {
             if (rafRef.current) window.cancelAnimationFrame(rafRef.current);
             rafRef.current = window.requestAnimationFrame(() => {
@@ -67,7 +64,7 @@ const ArtifactCard = React.memo(({
             if (rafRef.current) window.cancelAnimationFrame(rafRef.current);
             rafRef.current = null;
         };
-    }, [isFocused]);
+    }, [viewport.height, viewport.width]);
 
     const isStreaming = artifact.status === 'streaming';
     const isComplete = artifact.status === 'complete' && artifact.html.length > 0;
@@ -119,8 +116,8 @@ const ArtifactCard = React.memo(({
                     referrerPolicy="no-referrer"
                     className="artifact-iframe"
                     style={{
-                        width: (isFocused ? FOCUS_VIEWPORT : GRID_VIEWPORT).width,
-                        height: (isFocused ? FOCUS_VIEWPORT : GRID_VIEWPORT).height,
+                        width: viewport.width,
+                        height: viewport.height,
                         left: '50%',
                         top: '50%',
                         transform: `translate(-50%, -50%) scale(${previewScale})`,

@@ -1,3 +1,5 @@
+import type { PreviewViewportId } from './services/artifacts/viewports';
+
 /**
  * @license
  * SPDX-License-Identifier: Apache-2.0
@@ -8,6 +10,7 @@ export interface Artifact {
   styleName: string;
   html: string;
   status: 'streaming' | 'complete' | 'error';
+  viewportId?: PreviewViewportId;
   error?: string;
   comments?: Array<{ id: string; elementId: string; text: string; timestamp: number }>;
 }

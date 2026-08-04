@@ -20,6 +20,9 @@ export { default as ImageGeneratorPanel } from './ImageGeneratorPanel';
 export { PromptHistory } from './PromptHistory';
 export { InputOptionsMenu } from './InputOptionsMenu';
 export { AttachmentTray } from './AttachmentTray';
+export { ViewportSelector } from './ViewportSelector';
+export { ExportSheet } from './ExportSheet';
+export type { ExperimentalExportId } from './ExportSheet';
 
 // Modals
 export { ApiKeyModal, ErrorModal, KeyboardShortcutsModal, PrivacyModal } from './modals';

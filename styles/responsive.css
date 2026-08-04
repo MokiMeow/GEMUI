@@ -100,6 +100,17 @@
 
 /* Mobile breakpoint */
 @media (max-width: 640px) {
+    .viewport-selector {
+        top: 62px;
+        max-width: calc(100vw - 24px);
+        overflow-x: auto;
+    }
+
+    .viewport-selector label {
+        min-width: 62px;
+        padding-inline: 6px;
+    }
+
     /* Empty state */
     .empty-content h1 {
         font-size: 2.5rem;
