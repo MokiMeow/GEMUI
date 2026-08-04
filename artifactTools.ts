@@ -39,7 +39,7 @@ const extractCssFromHtml = (doc: Document) => {
 const extractUrlsFromCss = (cssText: string) => {
   const urls: string[] = [];
   const urlRegex = /url\(\s*(['"]?)(.*?)\1\s*\)/gi;
-  let match: RegExpExecArray | null = null;
+  let match: RegExpExecArray | null;
   while ((match = urlRegex.exec(cssText)) !== null) {
     const u = (match[2] || '').trim();
     if (u) urls.push(u);
@@ -61,7 +61,7 @@ const extractTokensFromCss = (cssText: string): ArtifactTokens => {
 
   const colorRegex =
     /#[0-9a-f]{3,8}\b|rgba?\(\s*[\d.]+\s*,\s*[\d.]+\s*,\s*[\d.]+(?:\s*,\s*[\d.]+)?\s*\)|hsla?\(\s*[\d.]+\s*(?:deg)?\s*,\s*[\d.]+%\s*,\s*[\d.]+%(?:\s*,\s*[\d.]+)?\s*\)/gi;
-  let match: RegExpExecArray | null = null;
+  let match: RegExpExecArray | null;
   while ((match = colorRegex.exec(cssText)) !== null) colors.push(match[0]);
 
   const fontFamilyRegex = /font-family\s*:\s*([^;}{]+)[;}{]/gi;

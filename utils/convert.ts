@@ -443,7 +443,6 @@ export const convertToChakra = (html: string): string => {
             const sizeMap: Record<string, string> = { h1: '2xl', h2: 'xl', h3: 'lg', h4: 'md', h5: 'sm', h6: 'xs' };
             extraProps = ` as="${tagName}" size="${sizeMap[tagName]}"`;
         } else if (tagName === 'img') {
-            chakraComponent = 'Image';
             chakraImports.add('Image');
             return `<Image src="${el.getAttribute('src') || ''}" alt="${el.getAttribute('alt') || ''}" ${chakraProps.join(' ')} />`;
         } else if (tagName === 'a') {

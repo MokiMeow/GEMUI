@@ -103,7 +103,7 @@ type StyleMap = Record<string, Record<string, string>>;
 const parseStyleMap = (cssText: string): StyleMap => {
   const map: StyleMap = {};
   const ruleRegex = /\[data-flashui-id="([^"]+)"\]\s*\{([\s\S]*?)\}/g;
-  let match: RegExpExecArray | null = null;
+  let match: RegExpExecArray | null;
   while ((match = ruleRegex.exec(cssText)) !== null) {
     const id = match[1];
     const body = match[2];
