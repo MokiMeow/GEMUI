@@ -27,6 +27,8 @@ describe('useSessionStorage', () => {
         expect(result.current.isHydrated).toBe(false);
         await waitFor(() => expect(result.current.isHydrated).toBe(true));
         expect(result.current.sessions[0].id).toBe('saved');
+        expect(result.current.currentSessionIndex).toBe(-1);
+        expect(result.current.currentSession).toBeNull();
 
         const next: Session = {
             id: 'next', prompt: 'Next', timestamp: 2,

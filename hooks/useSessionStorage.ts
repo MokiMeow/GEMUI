@@ -16,7 +16,9 @@ export const useSessionStorage = (store: ArtifactStore = artifactStore) => {
                 const state = await store.load();
                 if (!active) return;
                 setSessions(state.sessions);
-                setCurrentSessionIndex(state.currentSessionIndex);
+                // Start on the landing screen. Saved work remains available in History,
+                // but a previous selection should not take over a fresh app launch.
+                setCurrentSessionIndex(-1);
             } catch {
                 if (active) setPersistenceError('Saved projects could not be loaded. In-memory work is still available.');
             } finally {

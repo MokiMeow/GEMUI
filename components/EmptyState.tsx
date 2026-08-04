@@ -33,18 +33,11 @@ export const EmptyState: React.FC<EmptyStateProps> = ({
                 <p>Creative UI generation in a flash</p>
                 {!hasApiKey ? (
                     <div className="api-key-prompt">
-                        <p className="api-key-prompt-text">Add your Gemini API key to get started</p>
+                        <p className="api-key-prompt-text">Connect a provider key to start generating</p>
                         <button className="api-key-prompt-btn" onClick={onAddApiKey}>
-                            <KeyIcon /> Add API Key
+                            <KeyIcon /> Choose API key
                         </button>
-                        <a
-                            href="https://aistudio.google.com/apikey"
-                            target="_blank"
-                            rel="noreferrer"
-                            className="api-key-prompt-link"
-                        >
-                            Get free API key →
-                        </a>
+                        <span className="api-key-prompt-note">Keys stay in this browser</span>
                     </div>
                 ) : (
                     <button className="surprise-button" onClick={onSurpriseMe} disabled={isLoading}>

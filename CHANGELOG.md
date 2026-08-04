@@ -2,6 +2,19 @@
 
 ## 2026-08-04
 
+### Composer and image workflow cleanup
+
+- Replaced the crowded one-line prompt pill with a multiline, auto-growing
+  composer and a separate labeled utility row.
+- Removed luminous focus treatments and circular attachment/options controls in
+  favor of restrained borders and flat actions.
+- Changed fresh launches to show the landing screen while retaining saved work
+  in History.
+- Added direct GPT Image 2 generation with OpenAI canvas, quality, pricing, and
+  provider-key handling alongside the existing Gemini image models.
+- Removed internal implementation plans and an unused concurrency utility from
+  the public repository.
+
 ### Public-ready repair
 
 - Updated the supported Gemini text and image model registry and introduced

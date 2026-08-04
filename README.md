@@ -19,14 +19,18 @@ visually or with another prompt, then export the complete artifact.
   JSON exports.
 - Offers React, Vue, Tailwind, shadcn, MUI, and Chakra conversions as
   **Experimental** output with visible fidelity warnings.
+- Opens on a clean landing screen while keeping every saved local project one
+  click away in History.
 
 Image generation uses `gemini-3.1-flash-image` by default, with
-`gemini-3-pro-image` available when its higher-fidelity capabilities are useful.
+`gemini-3-pro-image` available for higher-fidelity work and OpenAI's current
+`gpt-image-2` available for size- and quality-controlled generation.
 Text model IDs, list prices, provider capabilities, and recommendations are
 centralized in `services/ai/models.ts`. The compact picker shows three useful
 defaults before the full catalog. Prices were checked on 2026-08-04 and should
-still be confirmed with the provider before production use. Image model IDs
-remain in `services/gemini/models.ts`.
+still be confirmed with the provider before production use. Shared image model
+metadata is in `services/images/models.ts`; Gemini-specific capabilities remain
+in `services/gemini/models.ts`.
 
 ## Privacy and local data
 
@@ -81,7 +85,8 @@ npm run dev
 ```
 
 Open `http://localhost:3000`, choose a model, and add the matching provider key
-in the app. Google is still required only for Gemini image generation.
+in the app. Google is required for Gemini image generation, while GPT Image 2
+uses an OpenAI API key and may require OpenAI organization verification.
 
 ## Verification
 
@@ -99,7 +104,8 @@ responses; it never needs or sends a real API key.
 ## Architecture
 
 - `services/ai/`: current text-model catalog and direct multi-provider adapter.
-- `services/gemini/`: image models plus shared structured prompts and schemas.
+- `services/images/`: provider-neutral image catalog and OpenAI image adapter.
+- `services/gemini/`: Gemini image client plus shared structured prompts and schemas.
 - `services/artifacts/`: validation, secure preview policy, viewports, exports.
 - `services/references/`: image normalization, roles, and request budgets.
 - `services/persistence/`: IndexedDB sessions and verified legacy migration.
