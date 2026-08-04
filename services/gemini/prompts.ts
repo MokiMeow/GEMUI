@@ -189,5 +189,17 @@ ${JSON.stringify(input.selectedComputedStyles, null, 2)}
 ## Task
 Apply only this instruction to the selected element: ${input.instruction}
 Keep every operation scoped to the exact selected ID: ${input.selectedId}
-Use the computed styles and surrounding artifact to interpret relative requests such as quieter, stronger, smaller, or more compact. Prefer setText or setStyle for focused changes. Use replaceOuterHTML only when the instruction requires a structural change, and preserve the selected data-flashui-id. Return one or more schema-valid operations.`,
+Use the computed styles and surrounding artifact to interpret relative requests such as quieter, stronger, smaller, or more compact. Prefer setText or setStyle for focused changes. Use replaceOuterHTML only when the instruction requires a structural change, and preserve the selected data-flashui-id.
+
+## Response contract
+Return exactly one JSON object with an ops array. Do not rename ops, return the array by itself, or add explanatory prose.
+Every operation must use this exact ID: ${JSON.stringify(input.selectedId)}
+Allowed operation shapes:
+{"type":"setText","id":${JSON.stringify(input.selectedId)},"text":"New text"}
+{"type":"setStyle","id":${JSON.stringify(input.selectedId)},"style":{"font-size":"40px"}}
+{"type":"replaceOuterHTML","id":${JSON.stringify(input.selectedId)},"outerHTML":${JSON.stringify(`<element data-flashui-id="${input.selectedId}">...</element>`)}}
+{"type":"delete","id":${JSON.stringify(input.selectedId)}}
+For setStyle, use only these CSS keys: color, background-color, font-size, font-weight, padding, margin, border-radius, border, opacity.
+Example envelope: {"ops":[{"type":"setStyle","id":${JSON.stringify(input.selectedId)},"style":{"font-size":"40px"}}]}
+Return one or more schema-valid operations.`,
 });

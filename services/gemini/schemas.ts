@@ -87,6 +87,12 @@ const ALLOWED_STYLE_KEYS = new Set([
   'border',
   'opacity',
 ]);
+const STYLE_KEY_ALIASES: Record<string, string> = {
+  backgroundColor: 'background-color',
+  fontSize: 'font-size',
+  fontWeight: 'font-weight',
+  borderRadius: 'border-radius',
+};
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   Boolean(value) && typeof value === 'object' && !Array.isArray(value);
@@ -137,12 +143,33 @@ export const parseDesignDirections = (value: unknown): DesignDirection[] => {
   });
 };
 
+const visualOperationsFrom = (value: unknown, depth = 0): unknown[] | null => {
+  if (Array.isArray(value)) return value;
+  if (!isRecord(value)) return null;
+
+  if (Array.isArray(value.ops)) return value.ops;
+  if (isRecord(value.ops)) return [value.ops];
+  if (Array.isArray(value.operations)) return value.operations;
+  if (isRecord(value.operations)) return [value.operations];
+  if (isRecord(value.operation)) return [value.operation];
+  if (typeof value.type === 'string' && typeof value.id === 'string') return [value];
+
+  if (depth < 2) {
+    for (const key of ['result', 'response', 'data', 'edit']) {
+      const nested = visualOperationsFrom(value[key], depth + 1);
+      if (nested) return nested;
+    }
+  }
+  return null;
+};
+
 export const parseVisualEdit = (value: unknown): VisualEditResponse => {
-  if (!isRecord(value) || !Array.isArray(value.ops) || value.ops.length === 0 || value.ops.length > 20) {
-    throw new Error('Invalid visual edit response');
+  const rawOperations = visualOperationsFrom(value);
+  if (!rawOperations || rawOperations.length === 0 || rawOperations.length > 20) {
+    throw new Error('The selected model returned JSON without usable edit operations. Retry this change or use the main prompt for a full-design edit.');
   }
 
-  const ops = value.ops.map((raw): VisualEditOperation => {
+  const ops = rawOperations.map((raw): VisualEditOperation => {
     if (!isRecord(raw)) throw new Error('Invalid visual edit operation');
     const type = raw.type;
     const id = boundedString(raw.id, 'operation id', 200);
@@ -161,10 +188,11 @@ export const parseVisualEdit = (value: unknown): VisualEditResponse => {
     if (type === 'setStyle' && isRecord(raw.style)) {
       const style: Record<string, string> = {};
       for (const [key, styleValue] of Object.entries(raw.style)) {
-        if (!ALLOWED_STYLE_KEYS.has(key) || typeof styleValue !== 'string' || styleValue.length > 200) {
+        const normalizedKey = STYLE_KEY_ALIASES[key] || key;
+        if (!ALLOWED_STYLE_KEYS.has(normalizedKey) || typeof styleValue !== 'string' || styleValue.length > 200) {
           throw new Error('Invalid visual edit operation');
         }
-        style[key] = styleValue;
+        style[normalizedKey] = styleValue;
       }
       if (Object.keys(style).length === 0) throw new Error('Invalid visual edit operation');
       return { type, id, style };
