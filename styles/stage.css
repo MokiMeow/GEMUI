@@ -259,6 +259,30 @@
     overflow: hidden;
 }
 
+.artifact-error {
+    position: absolute;
+    inset: 0;
+    z-index: 3;
+    display: grid;
+    place-content: center;
+    gap: 8px;
+    padding: 32px;
+    color: var(--text-secondary);
+    text-align: center;
+    background: var(--bg-secondary);
+}
+
+.artifact-error strong {
+    color: var(--text-primary);
+    font-size: 14px;
+}
+
+.artifact-error span {
+    max-width: 36ch;
+    font-size: 13px;
+    line-height: 1.5;
+}
+
 .artifact-iframe {
     position: absolute;
     top: 0;

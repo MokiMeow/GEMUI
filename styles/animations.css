@@ -305,6 +305,42 @@
     border-top: none;
 }
 
+.inspect-findings {
+    display: grid;
+    gap: 8px;
+}
+
+.inspect-finding {
+    display: grid;
+    grid-template-columns: 62px 1fr;
+    gap: 8px;
+    padding: 9px 10px;
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-sm);
+    font-size: 12px;
+    line-height: 1.45;
+}
+
+.inspect-finding strong {
+    text-transform: uppercase;
+    color: var(--text-tertiary);
+    font-size: 10px;
+    letter-spacing: 0.05em;
+}
+
+.inspect-finding.error {
+    border-color: rgba(239, 68, 68, 0.35);
+}
+
+.inspect-finding.warning {
+    border-color: rgba(245, 158, 11, 0.35);
+}
+
+.inspect-ok {
+    color: var(--text-secondary);
+    font-size: 13px;
+}
+
 .history-toolbar {
     display: flex;
     gap: 8px;

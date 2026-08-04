@@ -4,8 +4,9 @@
  * @license SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Artifact } from '../types';
+import { buildPreviewDocument } from '../services/artifacts/previewPolicy';
 
 interface ArtifactCardProps {
     artifact: Artifact;
@@ -70,6 +71,10 @@ const ArtifactCard = React.memo(({
 
     const isStreaming = artifact.status === 'streaming';
     const isComplete = artifact.status === 'complete' && artifact.html.length > 0;
+    const previewDocument = useMemo(
+        () => buildPreviewDocument(srcDocOverride ?? artifact.html),
+        [artifact.html, srcDocOverride],
+    );
 
     return (
         <div
@@ -99,11 +104,18 @@ const ArtifactCard = React.memo(({
                     </div>
                 )}
 
+                {artifact.status === 'error' && (
+                    <div className="artifact-error" role="alert">
+                        <strong>Generation failed</strong>
+                        <span>{artifact.error || 'This direction could not be generated. Try creating a new set.'}</span>
+                    </div>
+                )}
+
                 {/* The actual iframe */}
-                <iframe
-                    srcDoc={srcDocOverride ?? artifact.html}
+                {previewDocument && artifact.status !== 'error' && <iframe
+                    srcDoc={previewDocument}
                     title={artifact.id}
-                    sandbox="allow-scripts allow-forms"
+                    sandbox="allow-scripts"
                     referrerPolicy="no-referrer"
                     className="artifact-iframe"
                     style={{
@@ -114,7 +126,7 @@ const ArtifactCard = React.memo(({
                         transform: `translate(-50%, -50%) scale(${previewScale})`,
                         transformOrigin: '50% 50%',
                     }}
-                />
+                />}
             </div>
         </div>
     );

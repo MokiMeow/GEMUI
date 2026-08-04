@@ -55,7 +55,37 @@ describe('iframe payload limits', () => {
   });
 
   it('limits exported trees to one thousand nodes', () => {
-    const nodes = Array.from({ length: 1_100 }, (_, id) => ({ id }));
+    const nodes = Array.from({ length: 1_100 }, (_, id) => ({ id: String(id), tagName: 'div' }));
     expect(sanitizeExportTreePayload({ nodes })).toHaveLength(1_000);
+  });
+
+  it('bounds and validates every exported node field', () => {
+    const [node] = sanitizeExportTreePayload({
+      nodes: [
+        {
+          id: 'i'.repeat(500),
+          parentId: 42,
+          tagName: 'SCRIPT<script>',
+          text: 't'.repeat(20_000),
+          children: ['child', 10, 'x'.repeat(500)],
+          computed: {
+            color: 'c'.repeat(500),
+            backgroundImage: 'url(javascript:bad)',
+            unknown: 'drop-me',
+          },
+          box: { x: Infinity, y: -10, width: 1e20, height: '50' },
+        },
+        null,
+      ],
+    });
+
+    expect(node.id).toHaveLength(200);
+    expect(node.parentId).toBeNull();
+    expect(node.tagName).toBe('scriptscript');
+    expect(node.text).toHaveLength(10_000);
+    expect(node.children).toEqual(['child', 'x'.repeat(200)]);
+    expect(node.computed).toEqual({ color: 'c'.repeat(200) });
+    expect(node.box).toEqual({ x: 0, y: -10, width: 1_000_000, height: 50 });
+    expect(sanitizeExportTreePayload({ nodes: [null] })).toEqual([]);
   });
 });

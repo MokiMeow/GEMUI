@@ -9,6 +9,8 @@ import type { GeneratedImage, ImageGenAspectRatio, ImageGenModel, ImageGenResolu
 import { createGeminiClient } from './services/gemini/client';
 import { createDesignBriefFromPrompt } from './services/gemini/prompts';
 import { FALLBACK_DESIGN_DIRECTIONS, type DesignDirection } from './services/gemini/schemas';
+import { buildPreviewDocument } from './services/artifacts/previewPolicy';
+import { normalizeArtifactHtml } from './services/artifacts/validation';
 
 // Types
 import { Artifact, Session } from './types';
@@ -585,12 +587,17 @@ export default function App() {
                         if (!reference.placeholder) return;
                         finalHtml = finalHtml.split(reference.placeholder).join(referenceImages[index].dataUrl);
                     });
+                    finalHtml = normalizeArtifactHtml(finalHtml, direction.name);
 
                     setSessions(prev => prev.map(sess =>
                         sess.id === sessionId ? {
                             ...sess,
                             artifacts: sess.artifacts.map(art =>
-                                art.id === artifact.id ? { ...art, html: finalHtml, status: finalHtml ? 'complete' : 'error' } : art
+                                art.id === artifact.id
+                                    ? finalHtml
+                                        ? { ...art, html: finalHtml, status: 'complete', error: undefined }
+                                        : { ...art, html: '', status: 'error', error: 'Gemini returned an empty artifact.' }
+                                    : art
                             )
                         } : sess
                     ));
@@ -600,7 +607,9 @@ export default function App() {
                         sess.id === sessionId ? {
                             ...sess,
                             artifacts: sess.artifacts.map(art =>
-                                art.id === artifact.id ? { ...art, html: '', status: 'error' } : art
+                                art.id === artifact.id
+                                    ? { ...art, html: '', status: 'error', error: 'This direction could not be generated. Try creating a new set.' }
+                                    : art
                             )
                         } : sess
                     ));
@@ -618,7 +627,7 @@ export default function App() {
                     ...sess,
                     artifacts: sess.artifacts.map(art => (
                         art.status === 'streaming'
-                            ? { ...art, html: `<div style="color: #ff6b6b; padding: 20px; font-family: system-ui;">Generation failed. Please try again.</div>`, status: 'error' as const }
+                            ? { ...art, html: '', status: 'error' as const, error: 'Generation failed. Check your API access and try again.' }
                             : art
                     ))
                 } : sess
@@ -648,7 +657,7 @@ export default function App() {
                 sess.id === generationId ? {
                     ...sess,
                     artifacts: sess.artifacts.map(a =>
-                        a.status === 'streaming' ? { ...a, status: 'error', html: a.html || '<div style="padding:16px;color:#a1a1aa;">Stopped.</div>' } : a
+                        a.status === 'streaming' ? { ...a, status: 'error', error: 'Generation stopped.' } : a
                     )
                 } : sess
             ));
@@ -1143,7 +1152,7 @@ export default function App() {
                     <div className="share-preview-modal">
                         <div className="share-preview-card">
                             <div className="share-preview-iframe">
-                                <iframe srcDoc={sharePreview.html} title="Share preview" sandbox="allow-scripts" />
+                                <iframe srcDoc={buildPreviewDocument(sharePreview.html)} title="Share preview" sandbox="allow-scripts" referrerPolicy="no-referrer" />
                             </div>
                             <div className="share-preview-info">
                                 <div className="share-preview-style">{sharePreview.styleName}</div>
@@ -1219,7 +1228,7 @@ export default function App() {
                                     {componentVariations.map((v, i) => (
                                         <div key={i} className="variation-card" onClick={() => applyVariation(v.html)}>
                                             <div className="variation-preview">
-                                                <iframe srcDoc={v.html} title={v.name} sandbox="allow-scripts" referrerPolicy="no-referrer" />
+                                                <iframe srcDoc={buildPreviewDocument(v.html)} title={v.name} sandbox="allow-scripts" referrerPolicy="no-referrer" />
                                             </div>
                                             <div className="variation-label">{v.name}</div>
                                         </div>
@@ -1352,7 +1361,55 @@ export default function App() {
                                                 <div className="inspect-label">Typography</div>
                                                 <div className="token-list">{analysis.tokens.fontFamilies.map((f) => <code key={f}>{f}</code>)}</div>
                                             </div>
+                                            <div className="inspect-card">
+                                                <div className="inspect-label">Type sizes</div>
+                                                <div className="token-list">{analysis.tokens.fontSizes.map((value) => <code key={value}>{value}</code>)}</div>
+                                            </div>
+                                            <div className="inspect-card">
+                                                <div className="inspect-label">Radii &amp; shadows</div>
+                                                <div className="token-list">
+                                                    {[...analysis.tokens.radii, ...analysis.tokens.shadows].map((value) => <code key={value}>{value}</code>)}
+                                                </div>
+                                            </div>
                                         </div>
+                                    </div>
+                                    <div className="inspect-section">
+                                        <div className="inspect-title">Accessibility</div>
+                                        <div className="inspect-kv"><span>Document language</span><strong>{analysis.a11y.missingLang ? 'Missing' : 'Present'}</strong></div>
+                                        <div className="inspect-kv"><span>Images missing alt</span><strong>{analysis.a11y.imagesMissingAlt}</strong></div>
+                                        <div className="inspect-kv"><span>Controls missing labels</span><strong>{analysis.a11y.inputsMissingLabel}</strong></div>
+                                        <div className="inspect-kv"><span>Unnamed buttons</span><strong>{analysis.a11y.buttonsMissingText}</strong></div>
+                                    </div>
+                                    <div className="inspect-section">
+                                        <div className="inspect-title">Resources &amp; behavior</div>
+                                        <div className="inspect-kv"><span>Scripts</span><strong>{analysis.resources.hasScriptTag ? 'Present' : 'None'}</strong></div>
+                                        <div className="inspect-kv"><span>Forms</span><strong>{analysis.resources.hasForms ? 'Present (blocked in preview)' : 'None'}</strong></div>
+                                        <div className="inspect-card">
+                                            <div className="inspect-label">External hosts</div>
+                                            <div className="token-list">
+                                                {analysis.resources.externalHosts.length
+                                                    ? analysis.resources.externalHosts.map((host) => <code key={host}>{host}</code>)
+                                                    : <span className="drawer-hint">None</span>}
+                                            </div>
+                                        </div>
+                                    </div>
+                                    <div className="inspect-section">
+                                        <div className="inspect-title">Validation &amp; export warnings</div>
+                                        {analysis.validation.findings.length ? (
+                                            <div className="inspect-findings">
+                                                {analysis.validation.findings.map((finding, index) => (
+                                                    <div key={`${finding.code}-${index}`} className={`inspect-finding ${finding.severity}`}>
+                                                        <strong>{finding.severity}</strong>
+                                                        <span>{finding.message}</span>
+                                                    </div>
+                                                ))}
+                                            </div>
+                                        ) : (
+                                            <div className="inspect-ok">No validation findings.</div>
+                                        )}
+                                        {(analysis.resources.hasScriptTag || analysis.resources.hasForms || analysis.resources.externalHosts.length > 0) && (
+                                            <p className="drawer-hint">Downloaded HTML is unsandboxed. Review scripts, forms, and external hosts before publishing it.</p>
+                                        )}
                                     </div>
                                     <div className="drawer-actions">
                                         <button className="drawer-btn" onClick={() => downloadHtml('artifact.html', artifact.html)}><DownloadIcon /> Download HTML</button>

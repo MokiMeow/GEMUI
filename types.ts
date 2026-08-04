@@ -8,6 +8,7 @@ export interface Artifact {
   styleName: string;
   html: string;
   status: 'streaming' | 'complete' | 'error';
+  error?: string;
   comments?: Array<{ id: string; elementId: string; text: string; timestamp: number }>;
 }
 
