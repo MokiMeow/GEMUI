@@ -34,17 +34,25 @@ interface ZipArtifactInput {
     viewportId?: PreviewViewportId;
 }
 
-export const buildZipManifest = (artifacts: readonly ZipArtifactInput[]) => ({
+const sha256 = async (value: string): Promise<string> => {
+    const bytes = new TextEncoder().encode(value);
+    const digest = await crypto.subtle.digest('SHA-256', bytes);
+    return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
+};
+
+export const buildZipManifest = async (artifacts: readonly ZipArtifactInput[]) => ({
     format: 'gemui-export',
-    version: 1,
-    artifacts: artifacts.map((artifact) => {
+    version: 2,
+    artifacts: await Promise.all(artifacts.map(async (artifact) => {
         const viewport = getViewport(artifact.viewportId);
         return {
             filename: artifact.filename,
+            bytes: new TextEncoder().encode(artifact.html).byteLength,
+            sha256: await sha256(artifact.html),
             viewport: { id: viewport.id, width: viewport.width, height: viewport.height },
             warnings: getExportWarnings(artifact.html).map((warning) => warning.message),
         };
-    }),
+    })),
 });
 
 export const buildCaptureHtml = (html: string): { html: string; warnings: string[] } => {

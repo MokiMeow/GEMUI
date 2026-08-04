@@ -25,8 +25,8 @@ describe('ImageGeneratorPanel', () => {
     it('offers only the supported stable image models', () => {
         render(<ImageGeneratorPanel {...baseProps} />);
 
-        expect(screen.getByRole('option', { name: 'Gemini 3.1 Flash Image' })).toHaveValue('gemini-3.1-flash-image');
-        expect(screen.getByRole('option', { name: 'Gemini 3 Pro Image' })).toHaveValue('gemini-3-pro-image');
+        expect(screen.getByRole('radio', { name: /3\.1 Flash Image/i })).toHaveAttribute('aria-checked', 'true');
+        expect(screen.getByRole('radio', { name: /3 Pro Image/i })).toHaveAttribute('aria-checked', 'false');
         expect(screen.queryByText(/preview/i)).not.toBeInTheDocument();
         expect(screen.queryByText(/2\.5 flash image/i)).not.toBeInTheDocument();
     });
@@ -36,9 +36,15 @@ describe('ImageGeneratorPanel', () => {
         (model) => {
             render(<ImageGeneratorPanel {...baseProps} model={model} />);
 
-            const sizeSelect = screen.getAllByRole('combobox')[2];
+            const sizeSelect = screen.getAllByRole('combobox')[1];
             expect(sizeSelect).toBeEnabled();
             expect(screen.getByRole('option', { name: '4K' })).toBeInTheDocument();
         },
     );
+
+    it('keeps the model in a full-width field so long labels are not cramped', () => {
+        render(<ImageGeneratorPanel {...baseProps} />);
+        expect(screen.getByRole('radiogroup', { name: 'Image generation model' }).closest('.image-gen-field')).toHaveClass('image-gen-model-field');
+        expect(screen.getByText(/\$0\.067 at 1K/)).toBeInTheDocument();
+    });
 });

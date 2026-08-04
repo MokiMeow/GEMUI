@@ -65,26 +65,31 @@ export const ImageGeneratorPanel: React.FC<ImageGeneratorPanelProps> = ({
                     className="image-gen-textarea"
                     value={prompt}
                     onChange={(e) => onPromptChange(e.target.value)}
-                    placeholder="Describe the image you want to generate…"
+                    placeholder="Describe the image you want to generate..."
                     rows={5}
                     disabled={isLoading}
                 />
 
                 <div className="image-gen-row">
-                    <div className="image-gen-field">
-                        <label className="image-gen-label" htmlFor="image-generation-model">Model</label>
-                        <div className="image-gen-select-wrap" data-disabled={isLoading ? 'true' : 'false'}>
-                            <select
-                                id="image-generation-model"
-                                className="image-gen-select"
-                                value={model}
-                                onChange={(e) => onModelChange(e.target.value as ImageGenModel)}
-                                disabled={isLoading}
-                            >
-                                {IMAGE_MODELS.map((option) => (
-                                    <option key={option.id} value={option.id}>{option.label}</option>
-                                ))}
-                            </select>
+                    <div className="image-gen-field image-gen-model-field">
+                        <span className="image-gen-label">Model</span>
+                        <div className="image-gen-model-options" role="radiogroup" aria-label="Image generation model">
+                            {IMAGE_MODELS.map((option) => (
+                                <button
+                                    type="button"
+                                    role="radio"
+                                    aria-checked={model === option.id}
+                                    className={model === option.id ? 'selected' : ''}
+                                    key={option.id}
+                                    onClick={() => onModelChange(option.id)}
+                                    disabled={isLoading}
+                                >
+                                    <strong>{option.label.replace('Gemini ', '')}</strong>
+                                    <small>
+                                        {option.use === 'fast-image-generation' ? 'Fast' : 'Highest fidelity'} · ${option.pricesUsd[resolution]} at {resolution}
+                                    </small>
+                                </button>
+                            ))}
                         </div>
                     </div>
                     <div className="image-gen-field">
@@ -135,7 +140,7 @@ export const ImageGeneratorPanel: React.FC<ImageGeneratorPanelProps> = ({
 
                 <div className="image-gen-actions">
                     <button className="image-gen-btn primary" onClick={onGenerate} disabled={isLoading || !prompt.trim()}>
-                        {isLoading ? 'Generating…' : 'Generate Image'}
+                        {isLoading ? 'Generating...' : 'Generate image'}
                     </button>
                     <button className="image-gen-btn" onClick={onClear} disabled={isLoading || images.length === 0}>
                         Clear

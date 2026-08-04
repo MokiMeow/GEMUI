@@ -1,4 +1,6 @@
 import type { PreviewViewportId } from './services/artifacts/viewports';
+import type { DesignDirection } from './services/gemini/schemas';
+import type { TextModelId } from './services/ai/models';
 
 /**
  * @license
@@ -12,6 +14,12 @@ export interface Artifact {
   status: 'streaming' | 'complete' | 'error';
   viewportId?: PreviewViewportId;
   error?: string;
+  phase?: 'planning' | 'generating' | 'complete' | 'failed' | 'stopped';
+  direction?: DesignDirection;
+  modelId?: TextModelId;
+  startedAt?: number;
+  finishedAt?: number;
+  attempts?: number;
   comments?: Array<{ id: string; elementId: string; text: string; timestamp: number }>;
 }
 

@@ -46,13 +46,63 @@
 
 .image-gen-row {
     display: grid;
-    grid-template-columns: minmax(180px, 1.4fr) minmax(84px, 0.8fr) minmax(84px, 0.8fr);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 10px;
 }
 
 .image-gen-field {
     display: grid;
     gap: 6px;
+    min-width: 0;
+}
+
+.image-gen-model-field {
+    grid-column: 1 / -1;
+}
+
+.image-gen-model-options {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+}
+
+.image-gen-model-options button {
+    min-width: 0;
+    padding: 10px 11px;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 12px;
+    background: rgba(255, 255, 255, 0.035);
+    color: var(--text-secondary);
+    text-align: left;
+}
+
+.image-gen-model-options button:hover,
+.image-gen-model-options button.selected {
+    border-color: rgba(255, 255, 255, 0.2);
+    background: rgba(255, 255, 255, 0.08);
+    color: var(--text-primary);
+}
+
+.image-gen-model-options button.selected {
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+}
+
+.image-gen-model-options strong,
+.image-gen-model-options small {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.image-gen-model-options strong {
+    font-size: 12px;
+}
+
+.image-gen-model-options small {
+    margin-top: 3px;
+    color: var(--text-muted);
+    font-size: 10px;
 }
 
 .image-gen-select {
@@ -270,6 +320,9 @@
 
 @media (max-width: 520px) {
     .image-gen-row {
+        grid-template-columns: 1fr;
+    }
+    .image-gen-model-options {
         grid-template-columns: 1fr;
     }
     .image-gen-actions {

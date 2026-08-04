@@ -41,11 +41,11 @@ export const PrivacyModal: React.FC<PrivacyModalProps> = ({ isOpen, onAccept }) 
                         </li>
                         <li>
                             <strong>Direct API calls only</strong>
-                            <span>Your prompts go directly to Google's Gemini API - no middleman servers.</span>
+                            <span>Your prompts go directly to the AI provider you choose: Google, OpenAI, Anthropic, DeepSeek, or Kimi. GEMUI has no proxy server.</span>
                         </li>
                         <li>
                             <strong>No GEMUI tracking</strong>
-                            <span>GEMUI does not use analytics or tracking cookies. Requests you generate are sent directly to Google Gemini.</span>
+                            <span>GEMUI does not use analytics or tracking cookies. Your chosen provider processes only the requests you send.</span>
                         </li>
                         <li>
                             <strong>Clear anytime</strong>
@@ -53,10 +53,7 @@ export const PrivacyModal: React.FC<PrivacyModalProps> = ({ isOpen, onAccept }) 
                         </li>
                     </ul>
                     <p className="privacy-terms">
-                        By using GEMUI, you agree to{' '}
-                        <a href="https://ai.google.dev/gemini-api/terms" target="_blank" rel="noreferrer">
-                            Google's Gemini API Terms
-                        </a>
+                        Each provider's current terms apply. GEMUI links them from the provider-key settings before you connect.
                     </p>
                     <div className="modal-actions privacy-actions">
                         <button className="modal-btn primary privacy-accept-btn" onClick={onAccept}>

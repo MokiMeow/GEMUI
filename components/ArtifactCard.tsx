@@ -15,6 +15,8 @@ interface ArtifactCardProps {
     isFocused: boolean;
     onFocusIndex: (index: number) => void;
     srcDocOverride?: string;
+    onRetry?: (artifactId: string) => void;
+    onRepairResponsive?: (artifactId: string, overflowX: number) => void;
 }
 
 const ArtifactCard = React.memo(({
@@ -23,12 +25,36 @@ const ArtifactCard = React.memo(({
     isFocused,
     onFocusIndex,
     srcDocOverride,
+    onRetry,
+    onRepairResponsive,
 }: ArtifactCardProps) => {
     const codeRef = useRef<HTMLPreElement>(null);
     const previewRef = useRef<HTMLDivElement>(null);
+    const iframeRef = useRef<HTMLIFrameElement>(null);
     const [previewScale, setPreviewScale] = useState(1);
+    const [now, setNow] = useState(() => Date.now());
+    const [overflowX, setOverflowX] = useState<number | null>(null);
     const rafRef = useRef<number | null>(null);
     const viewport = getViewport(artifact.viewportId);
+
+    useEffect(() => {
+        if (artifact.status !== 'streaming' || !artifact.startedAt) return;
+        const timer = window.setInterval(() => setNow(Date.now()), 1000);
+        return () => window.clearInterval(timer);
+    }, [artifact.startedAt, artifact.status]);
+
+    useEffect(() => {
+        setOverflowX(null);
+        const receiveMetrics = (event: MessageEvent) => {
+            if (event.source !== iframeRef.current?.contentWindow) return;
+            const data = event.data as { type?: unknown; artifactId?: unknown; overflowX?: unknown } | null;
+            if (!data || data.type !== 'gemui:preview-metrics' || data.artifactId !== artifact.id) return;
+            if (typeof data.overflowX !== 'number' || !Number.isFinite(data.overflowX)) return;
+            setOverflowX(Math.max(0, Math.round(data.overflowX)));
+        };
+        window.addEventListener('message', receiveMetrics);
+        return () => window.removeEventListener('message', receiveMetrics);
+    }, [artifact.html, artifact.id, artifact.viewportId]);
 
     // Auto-scroll logic for streaming code
     useEffect(() => {
@@ -68,9 +94,12 @@ const ArtifactCard = React.memo(({
 
     const isStreaming = artifact.status === 'streaming';
     const isComplete = artifact.status === 'complete' && artifact.html.length > 0;
+    const elapsedSeconds = artifact.startedAt
+        ? Math.max(0, Math.round(((artifact.finishedAt || now) - artifact.startedAt) / 1000))
+        : 0;
     const previewDocument = useMemo(
-        () => buildPreviewDocument(srcDocOverride ?? artifact.html),
-        [artifact.html, srcDocOverride],
+        () => buildPreviewDocument(srcDocOverride ?? artifact.html, artifact.id),
+        [artifact.html, artifact.id, srcDocOverride],
     );
 
     return (
@@ -97,6 +126,22 @@ const ArtifactCard = React.memo(({
 
             {/* Content area */}
             <div className="artifact-card-inner" ref={previewRef}>
+                {isComplete && overflowX !== null && (
+                    <div className={`preview-fit-badge ${overflowX > 1 ? 'overflowing' : 'fits'}`} role="status">
+                        <span>{overflowX > 1 ? `Overflow ${overflowX}px` : 'Fits viewport'}</span>
+                        {overflowX > 1 && onRepairResponsive && (
+                            <button
+                                type="button"
+                                onClick={(event) => {
+                                    event.stopPropagation();
+                                    onRepairResponsive(artifact.id, overflowX);
+                                }}
+                            >
+                                Repair
+                            </button>
+                        )}
+                    </div>
+                )}
                 {/* Streaming overlay with live code preview */}
                 {isStreaming && (
                     <div className="generating-overlay">
@@ -105,7 +150,7 @@ const ArtifactCard = React.memo(({
                         </pre>
                         <div className="generating-indicator" role="status" aria-live="polite">
                             <div className="generating-pulse" />
-                            <span>Generating...</span>
+                            <span>{artifact.phase === 'planning' ? 'Planning 3 directions' : 'Building this direction'}{elapsedSeconds ? ` · ${elapsedSeconds}s` : ''}</span>
                         </div>
                     </div>
                 )}
@@ -114,11 +159,25 @@ const ArtifactCard = React.memo(({
                     <div className="artifact-error" role="alert">
                         <strong>Generation failed</strong>
                         <span>{artifact.error || 'This direction could not be generated. Try creating a new set.'}</span>
+                        {artifact.html && <small>Partial draft preserved</small>}
+                        {onRetry && (
+                            <button
+                                type="button"
+                                className="artifact-retry-btn"
+                                onClick={(event) => {
+                                    event.stopPropagation();
+                                    onRetry(artifact.id);
+                                }}
+                            >
+                                Retry this direction
+                            </button>
+                        )}
                     </div>
                 )}
 
                 {/* The actual iframe */}
                 {previewDocument && artifact.status !== 'error' && <iframe
+                    ref={iframeRef}
                     srcDoc={previewDocument}
                     title={artifact.id}
                     sandbox="allow-scripts"

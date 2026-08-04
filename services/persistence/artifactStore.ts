@@ -26,6 +26,12 @@ const sanitizeArtifact = (artifact: Artifact): Artifact => ({
     html: String(artifact.html),
     status: artifact.status,
     ...(artifact.error ? { error: String(artifact.error) } : {}),
+    ...(artifact.phase ? { phase: artifact.phase } : {}),
+    ...(artifact.direction ? { direction: structuredClone(artifact.direction) } : {}),
+    ...(artifact.modelId ? { modelId: artifact.modelId } : {}),
+    ...(artifact.startedAt ? { startedAt: Number(artifact.startedAt) } : {}),
+    ...(artifact.finishedAt ? { finishedAt: Number(artifact.finishedAt) } : {}),
+    ...(artifact.attempts ? { attempts: Number(artifact.attempts) } : {}),
     ...(artifact.viewportId ? { viewportId: artifact.viewportId } : {}),
     ...(Array.isArray(artifact.comments) ? { comments: structuredClone(artifact.comments) } : {}),
 });

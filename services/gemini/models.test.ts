@@ -19,6 +19,7 @@ describe('Gemini model registry', () => {
         sizes: ['1K', '2K', '4K'],
         maxReferences: 14,
         use: 'fast-image-generation',
+        pricesUsd: { '1K': 0.067, '2K': 0.101, '4K': 0.151 },
       },
       {
         id: 'gemini-3-pro-image',
@@ -27,6 +28,7 @@ describe('Gemini model registry', () => {
         sizes: ['1K', '2K', '4K'],
         maxReferences: 14,
         use: 'quality-image-generation',
+        pricesUsd: { '1K': 0.134, '2K': 0.134, '4K': 0.24 },
       },
     ]);
   });
@@ -37,4 +39,3 @@ describe('Gemini model registry', () => {
     );
   });
 });
-

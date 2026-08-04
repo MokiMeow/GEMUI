@@ -6,14 +6,15 @@ visually or with another prompt, then export the complete artifact.
 
 ## What it does
 
-- Plans exactly three meaningfully different design directions with
-  `gemini-3.6-flash`.
-- Generates complete responsive HTML in cancellable, concurrency-bounded
-  requests.
+- Plans exactly three meaningfully different design directions with your chosen
+  current model from Google, OpenAI, Anthropic, DeepSeek, or Kimi.
+- Starts all three cancellable artifact streams together, preserves partial
+  drafts on failure, and retries one direction without discarding the others.
 - Supports explicit image-reference roles: **Include** embeds the image,
   **Style** uses it only as visual guidance, and **Both** does both.
 - Previews at mobile (390×844), tablet (768×1024), laptop (1280×800), and
-  desktop (1440×900) sizes.
+  desktop (1440×900) sizes, measures horizontal overflow, and offers targeted
+  responsive repair.
 - Provides trusted HTML, ZIP, PNG, design-token, share-link, and bounded Figma
   JSON exports.
 - Offers React, Vue, Tailwind, shadcn, MUI, and Chakra conversions as
@@ -21,17 +22,21 @@ visually or with another prompt, then export the complete artifact.
 
 Image generation uses `gemini-3.1-flash-image` by default, with
 `gemini-3-pro-image` available when its higher-fidelity capabilities are useful.
-Model IDs are centralized in `services/gemini/models.ts`.
+Text model IDs, list prices, provider capabilities, and recommendations are
+centralized in `services/ai/models.ts`. The compact picker shows three useful
+defaults before the full catalog. Prices were checked on 2026-08-04 and should
+still be confirmed with the provider before production use. Image model IDs
+remain in `services/gemini/models.ts`.
 
 ## Privacy and local data
 
-GEMUI has no analytics or tracking integration. The browser calls Google Gemini
-directly; there is no GEMUI application server between them.
+GEMUI has no analytics or tracking integration. The browser calls the selected
+provider directly; there is no GEMUI application server between them.
 
-The Gemini API key is entered at runtime and is never read from a build-time
-environment variable or bundled into deployed assets. It stays in
-`sessionStorage` by default. Selecting **Remember me** stores it in
-`localStorage`; **Wipe all data** removes only GEMUI-owned browser keys.
+Provider API keys are entered at runtime and are never read from build-time
+environment variables or bundled into deployed assets. Each key stays in
+`sessionStorage` by default. Explicit device persistence stores that provider's
+key in `localStorage`; **Wipe GEMUI data** removes only GEMUI-owned browser keys.
 
 Projects and full generated HTML are stored locally in IndexedDB without string
 truncation. Existing `flash-ui:sessions:v1` localStorage data is normalized,
@@ -46,8 +51,10 @@ external hosts before publishing it.
 ## Exports
 
 The selected viewport is shared by preview, manifest, and PNG capture. HTML and
-ZIP preserve the complete artifact. Version-2 share links preserve exact HTML
-bytes in the URL fragment; legacy version-1 query links remain readable.
+ZIP preserve the complete artifact. ZIP manifests record viewport dimensions,
+warnings, byte counts, and SHA-256 checksums. Version-3 share links can open as
+a chrome-free presentation or an editable copy and exclude the original prompt
+by default. Version-1 and version-2 links remain readable.
 
 Figma JSON is requested only from the focused, instrumented artifact. The
 controller validates the matching result, size and node count, and fails with a
@@ -73,7 +80,8 @@ npm ci
 npm run dev
 ```
 
-Open `http://localhost:3000` and add a Gemini API key in the app.
+Open `http://localhost:3000`, choose a model, and add the matching provider key
+in the app. Google is still required only for Gemini image generation.
 
 ## Verification
 
@@ -85,12 +93,13 @@ npm audit --audit-level=moderate
 ```
 
 `npm run check` runs strict linting, application and plugin type checks, unit
-tests, and a production build. The Playwright suite uses mocked Gemini network
+tests, and a production build. The Playwright suite uses mocked provider
 responses; it never needs or sends a real API key.
 
 ## Architecture
 
-- `services/gemini/`: models, structured prompts/schemas, and request adapter.
+- `services/ai/`: current text-model catalog and direct multi-provider adapter.
+- `services/gemini/`: image models plus shared structured prompts and schemas.
 - `services/artifacts/`: validation, secure preview policy, viewports, exports.
 - `services/references/`: image normalization, roles, and request budgets.
 - `services/persistence/`: IndexedDB sessions and verified legacy migration.

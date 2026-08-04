@@ -25,11 +25,7 @@ const directions = [
     motion: 'Subtle state changes with a reduced-motion fallback.',
 }));
 
-const geminiResponse = (text: string) => ({
-    candidates: [{ content: { role: 'model', parts: [{ text }] }, finishReason: 'STOP' }],
-});
-
-const prepareApp = async (page: Page, options: { apiKey?: boolean; consent?: boolean } = {}) => {
+const prepareApp = async (page: Page, options: { apiKey?: boolean; consent?: boolean; streamStarts?: number[] } = {}) => {
     await page.addInitScript(({ key, apiKey, consent }) => {
         if (consent !== false) localStorage.setItem('flash-ui:privacy-consent', 'true');
         if (apiKey !== false) sessionStorage.setItem('flash-ui:api-key', key);
@@ -37,16 +33,26 @@ const prepareApp = async (page: Page, options: { apiKey?: boolean; consent?: boo
 
     await page.route('https://generativelanguage.googleapis.com/**', async (route) => {
         const url = route.request().url();
-        if (url.includes(':streamGenerateContent')) {
+        if (url.includes('/openai/chat/completions')) {
+            const request = route.request();
+            const body = request.postDataJSON() as { stream?: boolean };
+            expect(request.headers().authorization).toBe(`Bearer ${API_KEY}`);
+            expect(url).not.toContain(API_KEY);
+            if (body.stream) {
+                options.streamStarts?.push(Date.now());
+                await new Promise((resolve) => setTimeout(resolve, 120));
+                await route.fulfill({
+                    status: 200,
+                    contentType: 'text/event-stream',
+                    body: `data: ${JSON.stringify({ choices: [{ delta: { content: artifactHtml } }] })}\n\ndata: [DONE]\n\n`,
+                });
+                return;
+            }
             await route.fulfill({
                 status: 200,
-                contentType: 'text/event-stream',
-                body: `data: ${JSON.stringify(geminiResponse(artifactHtml))}\n\n`,
+                contentType: 'application/json',
+                body: JSON.stringify({ choices: [{ message: { content: JSON.stringify({ directions }) } }] }),
             });
-            return;
-        }
-        if (url.includes(':generateContent')) {
-            await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(geminiResponse(JSON.stringify(directions))) });
             return;
         }
         await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ models: [] }) });
@@ -55,8 +61,9 @@ const prepareApp = async (page: Page, options: { apiKey?: boolean; consent?: boo
 
 test('generates three safe directions and exports the selected viewport faithfully', async ({ page }) => {
     const requestedUrls: string[] = [];
+    const streamStarts: number[] = [];
     page.on('request', (request) => requestedUrls.push(request.url()));
-    await prepareApp(page);
+    await prepareApp(page, { streamStarts });
     await page.goto('/');
 
     const prompt = page.getByRole('textbox', { name: 'Describe the interface to generate' });
@@ -68,6 +75,8 @@ test('generates three safe directions and exports the selected viewport faithful
     await expect(page.getByRole('button', { name: 'Open Editorial narrative design' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Open Task workspace design' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Open Visual showcase design' })).toBeVisible();
+    expect(streamStarts).toHaveLength(3);
+    expect(Math.max(...streamStarts) - Math.min(...streamStarts)).toBeLessThan(500);
     expect(requestedUrls.some((url) => /vercel|analytics|insights/i.test(url))).toBe(false);
     expect(page.url()).not.toContain(API_KEY);
 
@@ -139,4 +148,51 @@ test('hydrates local projects before importing a v2 share and keeps dialogs keyb
     await page.keyboard.press('Escape');
     await expect(shortcuts).toBeHidden();
     await expect(page.getByRole('textbox', { name: 'Describe a change to this design' })).toBeFocused();
+});
+
+test('keeps compact generation controls readable and uses one accessible focus ring', async ({ page }) => {
+    await prepareApp(page);
+    await page.goto('/');
+
+    const prompt = page.getByRole('textbox', { name: 'Describe the interface to generate' });
+    await prompt.focus();
+    await expect(prompt).toHaveCSS('outline-style', 'none');
+    const inputContainer = page.locator('.input-container');
+    expect(await inputContainer.evaluate((element) => getComputedStyle(element).boxShadow)).not.toBe('none');
+
+    await page.getByRole('button', { name: /Model: Gemini 3.6 Flash/i }).click();
+    const modelDialog = page.getByRole('dialog', { name: 'Choose generation model' });
+    await expect(modelDialog).toBeVisible();
+    await expect(modelDialog.locator('.model-recommendations .model-option')).toHaveCount(3);
+    await expect(modelDialog.getByText(/\$1\.5 in \/ \$7\.5 out per 1M tokens/i)).toBeVisible();
+    await page.keyboard.press('Escape');
+
+    await page.getByRole('button', { name: 'Generate images' }).click();
+    const modelField = page.locator('.image-gen-model-field');
+    const aspectField = page.locator('.image-gen-field').filter({ hasText: 'Aspect' });
+    const [modelBox, aspectBox] = await Promise.all([modelField.boundingBox(), aspectField.boundingBox()]);
+    expect(modelBox).not.toBeNull();
+    expect(aspectBox).not.toBeNull();
+    expect((modelBox?.y || 0) + (modelBox?.height || 0)).toBeLessThanOrEqual((aspectBox?.y || 0) + 2);
+    expect(modelBox?.width || 0).toBeGreaterThan(aspectBox?.width || 0);
+    expect(await modelField.getByRole('radiogroup').evaluate((element) => element.clientWidth >= 300)).toBe(true);
+});
+
+test('opens a clean share without editor chrome, prompt, or a close control', async ({ page }) => {
+    const cleanShare = LZString.compressToEncodedURIComponent(JSON.stringify({
+        p: '',
+        h: artifactHtml,
+        s: 'Clean presentation',
+        m: 'clean',
+        i: false,
+        v: 3,
+    }));
+    await page.addInitScript(() => localStorage.setItem('flash-ui:privacy-consent', 'true'));
+    await page.goto(`/#share=v3.${cleanShare}`);
+
+    await expect(page.getByRole('main', { name: 'Clean presentation' })).toBeVisible();
+    await expect(page.getByTitle('Clean presentation')).toBeVisible();
+    await expect(page.getByRole('button', { name: /close/i })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'History' })).toHaveCount(0);
+    await expect(page.getByText('Shared project')).toHaveCount(0);
 });

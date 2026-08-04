@@ -7,13 +7,15 @@
 
 import { useState, useCallback, useEffect, useRef } from 'react';
 import type { Dispatch, SetStateAction } from 'react';
-import { createGeminiClient } from '../services/gemini/client';
+import { createTextClient } from '../services/ai/client';
+import type { TextModelId } from '../services/ai/models';
 import { createDesignBriefFromPrompt } from '../services/gemini/prompts';
 import { FALLBACK_DESIGN_DIRECTIONS, type DesignDirection } from '../services/gemini/schemas';
 import { ComponentVariation, VariationSuggestion, Session } from '../types';
 
 interface UseVariationsProps {
     apiKey: string | null;
+    modelId: TextModelId;
     currentSession: Session | null;
     focusedArtifactIndex: number | null;
     openApiKeyModal: () => void;
@@ -34,6 +36,7 @@ interface UseVariationsReturn {
 
 export const useVariations = ({
     apiKey,
+    modelId,
     currentSession,
     focusedArtifactIndex,
     openApiKeyModal,
@@ -67,7 +70,7 @@ export const useVariations = ({
         requestControllerRef.current = controller;
 
         try {
-            const client = createGeminiClient(apiKey);
+            const client = createTextClient({ modelId, apiKey });
             const brief = createDesignBriefFromPrompt(currentSession.prompt);
             let directions: DesignDirection[];
             try {
@@ -88,7 +91,7 @@ export const useVariations = ({
             if (requestControllerRef.current === controller) requestControllerRef.current = null;
             setIsLoadingVariations(false);
         }
-    }, [currentSession, focusedArtifactIndex, apiKey, openApiKeyModal, handleApiError, onOpenDrawer]);
+    }, [currentSession, focusedArtifactIndex, apiKey, modelId, openApiKeyModal, handleApiError, onOpenDrawer]);
 
     // Step 2: Build selected variation
     const buildVariation = useCallback(async (suggestion: VariationSuggestion) => {
@@ -108,7 +111,7 @@ export const useVariations = ({
         try {
             const artifact = currentSession.artifacts[focusedArtifactIndex];
             if (!artifact) return;
-            const client = createGeminiClient(apiKey);
+            const client = createTextClient({ modelId, apiKey });
             const brief = createDesignBriefFromPrompt(currentSession.prompt);
             const direction: DesignDirection = {
                 ...FALLBACK_DESIGN_DIRECTIONS[0],
@@ -134,7 +137,7 @@ export const useVariations = ({
             setIsLoadingVariations(false);
             setBuildingVariation(null);
         }
-    }, [currentSession, focusedArtifactIndex, apiKey, openApiKeyModal, handleApiError]);
+    }, [currentSession, focusedArtifactIndex, apiKey, modelId, openApiKeyModal, handleApiError]);
 
     return {
         componentVariations,

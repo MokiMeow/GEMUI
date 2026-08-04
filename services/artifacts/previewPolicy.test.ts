@@ -34,4 +34,14 @@ describe('preview policy', () => {
         expect(preview).toContain('<head>');
         expect(preview).toContain('<body><main>Preview</main></body>');
     });
+
+    it('can add bounded overflow measurement without changing artifact source', () => {
+        const source = '<main style="width: 900px">Wide</main>';
+        const preview = buildPreviewDocument(source, 'artifact-1');
+
+        expect(source).toBe('<main style="width: 900px">Wide</main>');
+        expect(preview).toContain('gemui:preview-metrics');
+        expect(preview).toContain('artifact-1');
+        expect(preview).toContain('overflowX');
+    });
 });

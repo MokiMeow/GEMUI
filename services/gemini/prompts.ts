@@ -100,7 +100,7 @@ export const buildDirectionRequest = (input: {
 ${referenceBlock(input.references)}
 
 ## Task
-Return exactly three distinct design directions. They must differ in information hierarchy, layout concept, typographic voice, and signature interaction—not merely color. Each direction needs a justified palette of four to six named colors and practical typography, layout, and motion decisions. Review the set once and replace any direction that could fit an unrelated product.`,
+Return exactly three distinct design directions. They must differ in information hierarchy, layout concept, typographic voice, and signature interaction, not merely color. Each direction needs a justified palette of four to six named colors and practical typography, layout, and motion decisions. Review the set once and replace any direction that could fit an unrelated product.`,
 });
 
 export const buildArtifactRequest = (input: {
@@ -119,6 +119,8 @@ ${JSON.stringify(input.direction, null, 2)}
 ## Output contract
 Create one complete HTML document with lang, charset, viewport, title, semantic body content, embedded CSS, and only the JavaScript required for requested interactions.
 It must work without horizontal clipping at 390, 768, 1280, and 1440 CSS pixels. Controls require accessible names and visible keyboard focus. Images require useful alt text. Motion must include a prefers-reduced-motion alternative.
+Treat 390 CSS pixels as a hard content-width limit. Use border-box sizing, min-width: 0 on flexible children, max-width: 100% on media, wrapping grids, and overflow-wrap for long text. Never use a fixed-width child wider than its viewport. Tables, toolbars, navigation, forms, dashboards, and data visualizations must reflow instead of relying on page-level horizontal scrolling.
+Do not use em dashes in visible copy. Use commas, periods, colons, or parentheses instead.
 Use realistic subject-specific copy and preserve every required content item and interaction. Avoid network calls and form submission unless explicitly required. Use exact include/both placeholders as image src values and never embed style-only references.
 
 Return raw HTML only.`,
@@ -162,4 +164,3 @@ HTML: ${input.selectedOuterHtml}
 Apply only this instruction to the selected element: ${input.instruction}
 Return one or more schema-valid operations scoped to ID ${input.selectedId}.`,
 });
-

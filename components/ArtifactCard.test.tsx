@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import ArtifactCard from './ArtifactCard';
@@ -77,5 +77,30 @@ describe('ArtifactCard preview safety', () => {
         card.focus();
         await user.keyboard('{Enter}');
         expect(onFocusIndex).toHaveBeenCalledWith(2);
+    });
+});
+
+describe('ArtifactCard recovery', () => {
+    it('explains a failed partial draft and retries only that direction', async () => {
+        const onRetry = vi.fn();
+        render(<ArtifactCard
+            artifact={{
+                id: 'failed-artifact',
+                styleName: 'Editorial',
+                html: '<main>Partial</main>',
+                status: 'error',
+                error: 'The provider timed out.',
+                phase: 'failed',
+            }}
+            artifactIndex={2}
+            isFocused={false}
+            onFocusIndex={vi.fn()}
+            onRetry={onRetry}
+        />);
+
+        expect(screen.getByText('The provider timed out.')).toBeInTheDocument();
+        expect(screen.getByText('Partial draft preserved')).toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', { name: 'Retry this direction' }));
+        expect(onRetry).toHaveBeenCalledWith('failed-artifact');
     });
 });

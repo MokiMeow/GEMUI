@@ -102,7 +102,16 @@ export const downloadBatchAsZip = async (
         folder.file(filename, html);
         return { filename, html, viewportId: artifact.viewportId };
     });
-    folder.file('manifest.json', JSON.stringify(buildZipManifest(manifestInputs), null, 2));
+    const manifest = await buildZipManifest(manifestInputs);
+    folder.file('manifest.json', JSON.stringify(manifest, null, 2));
+    folder.file('README.md', [
+        '# GEMUI export',
+        '',
+        'Open any HTML file directly in a modern browser. No install or build step is required.',
+        '',
+        'The files are the same normalized artifacts used by GEMUI preview and HTML download.',
+        'See manifest.json for the selected viewport, fidelity warnings, byte length, and SHA-256 checksum of each file.',
+    ].join('\n'));
 
     // Generate and download ZIP
     const blob = await zip.generateAsync({ type: 'blob' });

@@ -21,8 +21,8 @@ describe('trusted artifact exports', () => {
         expect(html).toContain('<main>Original body</main>');
     });
 
-    it('records viewport dimensions and fidelity warnings in the ZIP manifest', () => {
-        const manifest = buildZipManifest([{
+    it('records viewport dimensions, integrity, and fidelity warnings in the ZIP manifest', async () => {
+        const manifest = await buildZipManifest([{
             filename: 'one.html',
             html: '<img src="https://images.example.com/one.png" alt="One">',
             viewportId: 'mobile',
@@ -32,6 +32,8 @@ describe('trusted artifact exports', () => {
             filename: 'one.html',
             viewport: { id: 'mobile', width: 390, height: 844 },
         });
+        expect(manifest.artifacts[0].bytes).toBeGreaterThan(0);
+        expect(manifest.artifacts[0].sha256).toMatch(/^[a-f0-9]{64}$/);
         expect(manifest.artifacts[0].warnings.join(' ')).toMatch(/external/i);
     });
 

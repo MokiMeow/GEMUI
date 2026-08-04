@@ -38,9 +38,10 @@
 }
 
 .input-container:focus-within {
-    border-color: rgba(255, 255, 255, 0.2);
+    border-color: rgba(255, 255, 255, 0.34);
     box-shadow:
         0 12px 40px rgba(0, 0, 0, 0.4),
+        0 0 0 2px rgba(255, 255, 255, 0.12),
         inset 0 1px 0 rgba(255, 255, 255, 0.08);
 }
 
@@ -103,6 +104,12 @@
     background: transparent;
 }
 
+.input-field:focus,
+.input-field:focus-visible {
+    outline: 0;
+    box-shadow: none;
+}
+
 .input-field::placeholder {
     color: var(--text-muted);
 }
@@ -142,7 +149,7 @@
     padding: 2px 6px;
     background: var(--bg-tertiary);
     border-radius: 4px;
-    color: var(--text-tertiary);
+    color: var(--text-secondary);
 }
 
 /* Loading State in Input */

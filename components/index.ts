@@ -17,6 +17,7 @@ export { EmptyState } from './EmptyState';
 export { CreditsFooter } from './CreditsFooter';
 export { VisualSidebar } from './VisualSidebar';
 export { default as ImageGeneratorPanel } from './ImageGeneratorPanel';
+export { default as ModelPicker } from './ModelPicker';
 export { PromptHistory } from './PromptHistory';
 export { InputOptionsMenu } from './InputOptionsMenu';
 export { AttachmentTray } from './AttachmentTray';

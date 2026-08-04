@@ -19,7 +19,7 @@ export const ViewportSelector = ({ value, onChange, disabled = false }: {
                     aria-label={`${viewport.label} ${viewport.width} by ${viewport.height}`}
                 />
                 <span>{viewport.label}</span>
-                <small>{viewport.width}Ã—{viewport.height}</small>
+                <small>{viewport.width}×{viewport.height}</small>
             </label>
         ))}
     </fieldset>

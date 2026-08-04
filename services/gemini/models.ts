@@ -17,6 +17,7 @@ export const IMAGE_MODELS = Object.freeze([
     sizes: Object.freeze(['1K', '2K', '4K'] as const),
     maxReferences: 14,
     use: 'fast-image-generation' as const,
+    pricesUsd: Object.freeze({ '1K': 0.067, '2K': 0.101, '4K': 0.151 }),
   }),
   Object.freeze({
     id: 'gemini-3-pro-image' as const,
@@ -25,6 +26,7 @@ export const IMAGE_MODELS = Object.freeze([
     sizes: Object.freeze(['1K', '2K', '4K'] as const),
     maxReferences: 14,
     use: 'quality-image-generation' as const,
+    pricesUsd: Object.freeze({ '1K': 0.134, '2K': 0.134, '4K': 0.24 }),
   }),
 ]);
 
@@ -35,4 +37,3 @@ export const getImageModel = (id: string): ImageModel => {
   if (!model) throw new Error(`Unsupported image model: ${id}`);
   return model;
 };
-

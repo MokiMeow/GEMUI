@@ -7,6 +7,13 @@
 import React, { useState, useCallback, useEffect, useRef } from 'react';
 import type { GeneratedImage, ImageGenAspectRatio, ImageGenModel, ImageGenResolution } from './components/ImageGeneratorPanel';
 import { createGeminiClient } from './services/gemini/client';
+import { createTextClient, ProviderRequestError } from './services/ai/client';
+import {
+    DEFAULT_TEXT_MODEL_ID,
+    getTextModel,
+    isTextModelId,
+    type TextModelId,
+} from './services/ai/models';
 import { getImageModel } from './services/gemini/models';
 import { createDesignBriefFromPrompt } from './services/gemini/prompts';
 import { FALLBACK_DESIGN_DIRECTIONS, type DesignDirection } from './services/gemini/schemas';
@@ -14,7 +21,7 @@ import { buildPreviewDocument } from './services/artifacts/previewPolicy';
 import { normalizeArtifactHtml } from './services/artifacts/validation';
 import { captureArtifactPng } from './services/artifacts/export';
 import { createFigmaExportController, type FigmaExportController } from './services/figma/export';
-import { DEFAULT_VIEWPORT_ID, type PreviewViewportId } from './services/artifacts/viewports';
+import { DEFAULT_VIEWPORT_ID, getViewport, type PreviewViewportId } from './services/artifacts/viewports';
 import {
     appendImagesWithinBudget,
     normalizeReferenceImage,
@@ -33,6 +40,7 @@ import {
     ThemePreset,
     StyleChip,
     INITIAL_PLACEHOLDERS,
+    TEXT_MODEL_STORAGE_KEY,
 } from './constants/index';
 
 // Hooks
@@ -40,11 +48,10 @@ import { useToast, useApiKey, useSessionStorage, useErrorModal, useFocusNavigati
 
 // Utils
 import { generateId } from './utils';
-import { mapWithConcurrency } from './utils/asyncPool';
 import { downloadHtml, downloadTextFile, copyToClipboard, downloadBatchAsZip } from './utils/download';
 import { validateOutgoingMessage, validateIncomingMessage, isValidIframeMessageSource, isValidIframeOrigin, sanitizeSelectionPayload } from './utils/iframeSecurity';
 import { convertToReact, convertToVue, convertToTailwind, convertToShadcn, convertToMUI, convertToChakra, openInCodeSandbox, openInStackBlitz } from './utils/convert';
-import { generateShareUrl, parseSharedDesignFromUrl, clearShareFromUrl, hasShareInUrl } from './utils/share';
+import { generateShareUrl, parseSharedDesignFromUrl, clearShareFromUrl, hasShareInUrl, type SharedDesign, type ShareMode } from './utils/share';
 import { downloadTokensAsJson } from './utils/designSystem';
 import { analyzeArtifactHtml } from './artifactTools';
 
@@ -79,6 +86,7 @@ import {
     EditIcon,
     StarIcon,
     DownloadIcon,
+    ModelPicker,
 } from './components';
 
 // Utilities
@@ -111,6 +119,11 @@ const visualDraftFromSelection = (selection: VisualSelection) => ({
     opacity: selection.computed?.opacity || '',
 });
 
+const generationFailureMessage = (error: unknown): string => {
+    if (error instanceof Error && error.message.trim()) return error.message.trim();
+    return 'This direction could not be generated. Check provider access, then retry it.';
+};
+
 export default function App() {
     // Session management
     const {
@@ -128,10 +141,21 @@ export default function App() {
     // Toast notifications
     const { message: toastMessage, showToast } = useToast();
 
+    const [textModelId, setTextModelId] = useState<TextModelId>(() => {
+        const saved = localStorage.getItem(TEXT_MODEL_STORAGE_KEY) || '';
+        return isTextModelId(saved) ? saved : DEFAULT_TEXT_MODEL_ID;
+    });
+    const activeTextModel = getTextModel(textModelId);
+
     // API key management
     const {
         apiKey,
         hasKey: hasApiKey,
+        hasAnyKey,
+        connectedProviders,
+        getKey,
+        inputProvider: apiKeyProvider,
+        setInputProvider: setApiKeyProvider,
         isValidating: isValidatingApiKey,
         validationError: apiKeyValidationError,
         showModal: showApiKeyModal,
@@ -144,7 +168,7 @@ export default function App() {
         wipeAllData,
         openModal: openApiKeyModal,
         closeModal: closeApiKeyModal,
-    } = useApiKey();
+    } = useApiKey(activeTextModel.provider);
 
     // Error modal
     const { errorModal, hideError, handleApiError } = useErrorModal();
@@ -166,12 +190,23 @@ export default function App() {
         buildVariation,
     } = useVariations({
         apiKey,
+        modelId: textModelId,
         currentSession,
         focusedArtifactIndex,
         openApiKeyModal,
         handleApiError,
         onOpenDrawer: () => setDrawerState({ isOpen: true, mode: 'variations', title: 'Variations', data: null }),
     });
+
+    useEffect(() => {
+        localStorage.setItem(TEXT_MODEL_STORAGE_KEY, textModelId);
+    }, [textModelId]);
+
+    const chooseTextModel = useCallback((nextModelId: TextModelId) => {
+        const nextModel = getTextModel(nextModelId);
+        setTextModelId(nextModelId);
+        if (!getKey(nextModel.provider)) openApiKeyModal(nextModel.provider);
+    }, [getKey, openApiKeyModal]);
     const [inputValue, setInputValue] = useState<string>('');
     const [isLoading, setIsLoading] = useState<boolean>(false);
     const [lastPrompt, setLastPrompt] = useState<string>('');
@@ -221,6 +256,9 @@ export default function App() {
     const [favoritesOnly, setFavoritesOnly] = useState<boolean>(false);
     const [pendingFigmaExport, setPendingFigmaExport] = useState<boolean>(false);
     const [sharePreview, setSharePreview] = useState<{ html: string; prompt: string; styleName: string } | null>(null);
+    const [shareMode, setShareMode] = useState<ShareMode>('clean');
+    const [shareIncludePrompt, setShareIncludePrompt] = useState(false);
+    const [sharedPresentation, setSharedPresentation] = useState<SharedDesign | null>(null);
     const [experimentalExportWarnings, setExperimentalExportWarnings] = useState<string[]>([]);
     const [pendingDestructiveAction, setPendingDestructiveAction] = useState<
         { kind: 'wipe-all' | 'clear-history' | 'delete-session'; sessionId?: string } | null
@@ -275,6 +313,10 @@ export default function App() {
         if (!isHydrated) return;
         const sharedDesign = parseSharedDesignFromUrl();
         if (sharedDesign) {
+            if (sharedDesign.mode === 'clean') {
+                setSharedPresentation(sharedDesign);
+                return;
+            }
             const newSession: Session = {
                 id: generateId(),
                 prompt: sharedDesign.prompt,
@@ -528,6 +570,10 @@ export default function App() {
         const trimmedInput = promptToUse.trim();
 
         if (!trimmedInput || isLoading) return;
+        if (referenceImages.length > 0 && !activeTextModel.supportsVision) {
+            showToast(`${activeTextModel.label} is text-only. Choose a vision model or remove the image references.`);
+            return;
+        }
         setLastPrompt(trimmedInput);
         if (!manualPrompt) setInputValue('');
 
@@ -550,6 +596,10 @@ export default function App() {
             styleName: 'Designing...',
             html: '',
             status: 'streaming',
+            phase: 'planning',
+            modelId: textModelId,
+            startedAt: baseTime,
+            attempts: 1,
             viewportId: DEFAULT_VIEWPORT_ID,
         }));
 
@@ -567,7 +617,7 @@ export default function App() {
         setIsNewDesignMode(false);
 
         try {
-            const client = createGeminiClient(apiKey);
+            const client = createTextClient({ modelId: textModelId, apiKey });
             const theme = selectedTheme.id !== 'default'
                 ? `${selectedTheme.name}: ${selectedTheme.colors.join(', ')}. ${selectedTheme.description}`
                 : undefined;
@@ -575,21 +625,36 @@ export default function App() {
             const references = toGeminiReferenceManifest(referenceImages);
 
             let directions: DesignDirection[];
+            const planningController = new AbortController();
+            const forwardAbort = () => planningController.abort();
+            abortSignal.addEventListener('abort', forwardAbort, { once: true });
+            const planningTimeout = window.setTimeout(() => planningController.abort(), 12_000);
             try {
-                directions = await client.planDirections(brief, references, abortSignal);
+                directions = await client.planDirections(brief, references, planningController.signal);
             } catch (error) {
                 if (abortSignal.aborted) throw error;
+                if (error instanceof ProviderRequestError) throw error;
                 directions = [...FALLBACK_DESIGN_DIRECTIONS];
+            } finally {
+                window.clearTimeout(planningTimeout);
+                abortSignal.removeEventListener('abort', forwardAbort);
             }
 
+            const generationStartedAt = Date.now();
             setSessions(prev => prev.map(s => s.id !== sessionId ? s : {
                 ...s,
-                artifacts: s.artifacts.map((art, i) => ({ ...art, styleName: directions[i].name }))
+                artifacts: s.artifacts.map((art, i) => ({
+                    ...art,
+                    styleName: directions[i].name,
+                    direction: directions[i],
+                    phase: 'generating',
+                    startedAt: generationStartedAt,
+                }))
             }));
 
             const generateArtifact = async (artifact: Artifact, direction: DesignDirection) => {
+                let accumulatedHtml = '';
                 try {
-                    let accumulatedHtml = '';
                     let lastUiUpdate = 0;
                     for await (const text of client.streamArtifact(brief, direction, references, abortSignal)) {
                         if (abortSignal.aborted || activeGenerationIdRef.current !== sessionId) return;
@@ -627,20 +692,20 @@ export default function App() {
                             artifacts: sess.artifacts.map(art =>
                                 art.id === artifact.id
                                     ? finalHtml
-                                        ? { ...art, html: finalHtml, status: 'complete', error: undefined }
-                                        : { ...art, html: '', status: 'error', error: 'Gemini returned an empty artifact.' }
+                                        ? { ...art, html: finalHtml, status: 'complete', phase: 'complete', finishedAt: Date.now(), error: undefined }
+                                        : { ...art, html: accumulatedHtml, status: 'error', phase: 'failed', finishedAt: Date.now(), error: `${activeTextModel.label} returned an empty artifact.` }
                                     : art
                             )
                         } : sess
                     ));
-                } catch {
+                } catch (error) {
                     if (abortSignal.aborted || activeGenerationIdRef.current !== sessionId) return;
                     setSessions(prev => prev.map(sess =>
                         sess.id === sessionId ? {
                             ...sess,
                             artifacts: sess.artifacts.map(art =>
                                 art.id === artifact.id
-                                    ? { ...art, html: '', status: 'error', error: 'This direction could not be generated. Try creating a new set.' }
+                                    ? { ...art, html: accumulatedHtml || art.html, status: 'error', phase: 'failed', finishedAt: Date.now(), error: generationFailureMessage(error) }
                                     : art
                             )
                         } : sess
@@ -648,9 +713,9 @@ export default function App() {
                 }
             };
 
-            await mapWithConcurrency(placeholderArtifacts, 2, (artifact, index) => (
+            await Promise.allSettled(placeholderArtifacts.map((artifact, index) => (
                 generateArtifact(artifact, directions[index])
-            ));
+            )));
 
         } catch (e: any) {
             handleApiError(e);
@@ -659,7 +724,7 @@ export default function App() {
                     ...sess,
                     artifacts: sess.artifacts.map(art => (
                         art.status === 'streaming'
-                            ? { ...art, html: '', status: 'error' as const, error: 'Generation failed. Check your API access and try again.' }
+                            ? { ...art, status: 'error' as const, phase: 'failed' as const, finishedAt: Date.now(), error: generationFailureMessage(e) }
                             : art
                     ))
                 } : sess
@@ -672,7 +737,7 @@ export default function App() {
             }
             setTimeout(() => inputRef.current?.focus(), 100);
         }
-    }, [inputValue, isLoading, apiKey, sessions.length, referenceImages, selectedTheme, openApiKeyModal, handleApiError, setSessions, setCurrentSessionIndex]);
+    }, [inputValue, isLoading, apiKey, textModelId, activeTextModel.label, activeTextModel.supportsVision, sessions.length, referenceImages, selectedTheme, openApiKeyModal, handleApiError, setSessions, setCurrentSessionIndex, showToast]);
 
     const stopGeneration = () => {
         // Abort the controller first to stop network requests
@@ -689,13 +754,189 @@ export default function App() {
                 sess.id === generationId ? {
                     ...sess,
                     artifacts: sess.artifacts.map(a =>
-                        a.status === 'streaming' ? { ...a, status: 'error', error: 'Generation stopped.' } : a
+                        a.status === 'streaming' ? { ...a, status: 'error', phase: 'stopped', finishedAt: Date.now(), error: 'Generation stopped. You can retry this direction.' } : a
                     )
                 } : sess
             ));
         }
         showToast('Stopped');
     };
+
+    const retryArtifact = useCallback(async (artifactId: string) => {
+        const session = sessions.find((candidate) => candidate.artifacts.some((artifact) => artifact.id === artifactId));
+        const artifactIndex = session?.artifacts.findIndex((artifact) => artifact.id === artifactId) ?? -1;
+        const artifact = artifactIndex >= 0 ? session?.artifacts[artifactIndex] : undefined;
+        if (!session || !artifact) return;
+        if (!apiKey) {
+            openApiKeyModal(activeTextModel.provider);
+            return;
+        }
+
+        abortControllerRef.current?.abort();
+        const controller = new AbortController();
+        abortControllerRef.current = controller;
+        activeGenerationIdRef.current = session.id;
+        setIsLoading(true);
+
+        const direction = artifact.direction || FALLBACK_DESIGN_DIRECTIONS[artifactIndex % FALLBACK_DESIGN_DIRECTIONS.length];
+        const previousHtml = artifact.html;
+        const startedAt = Date.now();
+        setSessions((current) => current.map((candidate) => candidate.id !== session.id ? candidate : {
+            ...candidate,
+            artifacts: candidate.artifacts.map((item) => item.id !== artifactId ? item : {
+                ...item,
+                styleName: direction.name,
+                direction,
+                modelId: textModelId,
+                status: 'streaming',
+                phase: 'generating',
+                html: '',
+                error: undefined,
+                startedAt,
+                finishedAt: undefined,
+                attempts: (item.attempts || 1) + 1,
+            }),
+        }));
+
+        let accumulatedHtml = '';
+        try {
+            const client = createTextClient({ modelId: textModelId, apiKey });
+            const theme = selectedTheme.id !== 'default'
+                ? `${selectedTheme.name}: ${selectedTheme.colors.join(', ')}. ${selectedTheme.description}`
+                : undefined;
+            const brief = createDesignBriefFromPrompt(session.prompt, 'laptop', theme);
+            const references = toGeminiReferenceManifest(referenceImages);
+            let lastUiUpdate = 0;
+            for await (const text of client.streamArtifact(brief, direction, references, controller.signal)) {
+                if (controller.signal.aborted || activeGenerationIdRef.current !== session.id) return;
+                accumulatedHtml += text;
+                const now = Date.now();
+                if (now - lastUiUpdate < 50) continue;
+                lastUiUpdate = now;
+                setSessions((current) => current.map((candidate) => candidate.id !== session.id ? candidate : {
+                    ...candidate,
+                    artifacts: candidate.artifacts.map((item) => item.id === artifactId ? { ...item, html: accumulatedHtml } : item),
+                }));
+            }
+
+            let finalHtml = accumulatedHtml.trim()
+                .replace(/^```html\s*/i, '')
+                .replace(/^```\s*/, '')
+                .replace(/```\s*$/, '');
+            references.forEach((reference, index) => {
+                if (reference.placeholder && referenceImages[index]) {
+                    finalHtml = finalHtml.split(reference.placeholder).join(referenceImages[index].dataUrl);
+                }
+            });
+            finalHtml = normalizeArtifactHtml(finalHtml, direction.name);
+            if (!finalHtml) throw new Error(`${activeTextModel.label} returned an empty artifact.`);
+
+            setSessions((current) => current.map((candidate) => candidate.id !== session.id ? candidate : {
+                ...candidate,
+                artifacts: candidate.artifacts.map((item) => item.id === artifactId ? {
+                    ...item,
+                    html: finalHtml,
+                    status: 'complete',
+                    phase: 'complete',
+                    finishedAt: Date.now(),
+                    error: undefined,
+                } : item),
+            }));
+            showToast(`${direction.name} finished`);
+        } catch (error) {
+            if (!controller.signal.aborted) {
+                setSessions((current) => current.map((candidate) => candidate.id !== session.id ? candidate : {
+                    ...candidate,
+                    artifacts: candidate.artifacts.map((item) => item.id === artifactId ? {
+                        ...item,
+                        html: accumulatedHtml || previousHtml,
+                        status: 'error',
+                        phase: 'failed',
+                        finishedAt: Date.now(),
+                        error: generationFailureMessage(error),
+                    } : item),
+                }));
+            }
+        } finally {
+            if (abortControllerRef.current === controller) abortControllerRef.current = null;
+            if (activeGenerationIdRef.current === session.id) activeGenerationIdRef.current = null;
+            setIsLoading(false);
+        }
+    }, [activeTextModel.label, activeTextModel.provider, apiKey, openApiKeyModal, referenceImages, selectedTheme, sessions, setSessions, showToast, textModelId]);
+
+    const repairResponsiveArtifact = useCallback(async (artifactId: string, overflowX: number) => {
+        const session = sessions.find((candidate) => candidate.artifacts.some((artifact) => artifact.id === artifactId));
+        const artifactIndex = session?.artifacts.findIndex((artifact) => artifact.id === artifactId) ?? -1;
+        const artifact = artifactIndex >= 0 ? session?.artifacts[artifactIndex] : undefined;
+        if (!session || !artifact) return;
+        if (!apiKey) {
+            openApiKeyModal(activeTextModel.provider);
+            return;
+        }
+
+        const viewport = getViewport(artifact.viewportId);
+        const direction = artifact.direction || FALLBACK_DESIGN_DIRECTIONS[artifactIndex % FALLBACK_DESIGN_DIRECTIONS.length];
+        const controller = new AbortController();
+        abortControllerRef.current?.abort();
+        abortControllerRef.current = controller;
+        activeGenerationIdRef.current = session.id;
+        setIsLoading(true);
+        setSessions((current) => current.map((candidate) => candidate.id !== session.id ? candidate : {
+            ...candidate,
+            artifacts: candidate.artifacts.map((item) => item.id === artifactId ? {
+                ...item,
+                status: 'streaming',
+                phase: 'generating',
+                error: undefined,
+                startedAt: Date.now(),
+                finishedAt: undefined,
+                attempts: (item.attempts || 1) + 1,
+            } : item),
+        }));
+
+        try {
+            const client = createTextClient({ modelId: textModelId, apiKey });
+            const brief = createDesignBriefFromPrompt(session.prompt, 'laptop');
+            const html = await client.generateVariation({
+                brief,
+                direction,
+                references: [],
+                currentHtml: artifact.html,
+                instruction: `Repair responsive layout at ${viewport.width} by ${viewport.height} CSS pixels. The measured page is ${overflowX}px too wide. Preserve content, visual identity, and interactions. Remove horizontal page overflow by making rigid grids, forms, navigation, tables, and media reflow within the viewport. Do not hide required content.`,
+            }, controller.signal);
+            const normalized = normalizeArtifactHtml(html, direction.name);
+            if (!normalized) throw new Error(`${activeTextModel.label} returned an empty responsive repair.`);
+            setSessions((current) => current.map((candidate) => candidate.id !== session.id ? candidate : {
+                ...candidate,
+                artifacts: candidate.artifacts.map((item) => item.id === artifactId ? {
+                    ...item,
+                    html: normalized,
+                    status: 'complete',
+                    phase: 'complete',
+                    finishedAt: Date.now(),
+                } : item),
+            }));
+            showToast(`Repaired for ${viewport.label}`);
+        } catch (error) {
+            if (!controller.signal.aborted) {
+                setSessions((current) => current.map((candidate) => candidate.id !== session.id ? candidate : {
+                    ...candidate,
+                    artifacts: candidate.artifacts.map((item) => item.id === artifactId ? {
+                        ...item,
+                        html: artifact.html,
+                        status: 'error',
+                        phase: 'failed',
+                        finishedAt: Date.now(),
+                        error: generationFailureMessage(error),
+                    } : item),
+                }));
+            }
+        } finally {
+            if (abortControllerRef.current === controller) abortControllerRef.current = null;
+            if (activeGenerationIdRef.current === session.id) activeGenerationIdRef.current = null;
+            setIsLoading(false);
+        }
+    }, [activeTextModel.label, activeTextModel.provider, apiKey, openApiKeyModal, sessions, setSessions, showToast, textModelId]);
 
     const handleSurpriseMe = () => {
         const currentPrompt = placeholders[placeholderIndex];
@@ -728,11 +969,13 @@ export default function App() {
         if (!currentSession) return;
         const current = currentSession.artifacts.find((a) => a.id === artifactId);
         if (!current) return;
+        const normalized = normalizeArtifactHtml(nextHtml, current.styleName);
+        if (!normalized) return;
         pushHistory(artifactId, current.html);
         setSessions((prev) =>
             prev.map((s) =>
                 s.id === currentSession.id
-                    ? { ...s, artifacts: s.artifacts.map((a) => (a.id === artifactId ? { ...a, html: nextHtml, status: 'complete' } : a)) }
+                    ? { ...s, artifacts: s.artifacts.map((a) => (a.id === artifactId ? { ...a, html: normalized, status: 'complete', phase: 'complete', error: undefined } : a)) }
                     : s
             )
         );
@@ -805,7 +1048,9 @@ export default function App() {
         const updated = setTextById(focusedArtifact.html, visualSelection.flashId, visualEditDraft.textContent);
         if (!updated) return showToast('Could not apply');
         applyArtifactHtml(focusedArtifact.id, updated);
-        showToast('Applied');
+        setVisualSelection(null);
+        postToFocusedIframe({ type: 'flashui:clear-selection', artifactId: focusedArtifact.id });
+        showToast('Text applied to the preview and exports');
     };
 
     const applyDraftStyles = () => {
@@ -823,7 +1068,9 @@ export default function App() {
         });
         if (!updated) return showToast('Could not apply');
         applyArtifactHtml(focusedArtifact.id, updated);
-        showToast('Applied');
+        setVisualSelection(null);
+        postToFocusedIframe({ type: 'flashui:clear-selection', artifactId: focusedArtifact.id });
+        showToast('Styles applied to the preview and exports');
     };
 
     const runVisualAiEdit = async () => {
@@ -838,7 +1085,7 @@ export default function App() {
         const controller = new AbortController();
         abortControllerRef.current = controller;
         try {
-            const client = createGeminiClient(apiKey);
+            const client = createTextClient({ modelId: textModelId, apiKey });
             const { ops } = await client.editArtifact({
                 selectedId: visualSelection.flashId,
                 selectedOuterHtml: visualSelection.outerHTML,
@@ -847,7 +1094,7 @@ export default function App() {
             if (ops.length === 0) { showToast('No ops returned'); return; }
 
             let updatedHtml = focusedArtifact.html;
-            const allowedStyleKeys = new Set(['color', 'background-color', 'font-size', 'padding', 'margin', 'border-radius']);
+            const allowedStyleKeys = new Set(['color', 'background-color', 'font-size', 'font-weight', 'padding', 'margin', 'border-radius', 'border', 'opacity']);
 
             for (const op of ops) {
                 if (!op || typeof op !== 'object') continue;
@@ -922,7 +1169,7 @@ export default function App() {
         const controller = new AbortController();
         abortControllerRef.current = controller;
         try {
-            const client = createGeminiClient(apiKey);
+            const client = createTextClient({ modelId: textModelId, apiKey });
             const brief = createDesignBriefFromPrompt(currentSession.prompt);
             const direction: DesignDirection = {
                 ...FALLBACK_DESIGN_DIRECTIONS[0],
@@ -1010,8 +1257,9 @@ export default function App() {
         const prompt = imageGenPrompt.trim();
         if (!prompt || isImageLoading) return;
 
-        if (!apiKey) {
-            openApiKeyModal();
+        const googleApiKey = getKey('google');
+        if (!googleApiKey) {
+            openApiKeyModal('google');
             return;
         }
 
@@ -1019,7 +1267,7 @@ export default function App() {
         setIsImageLoading(true);
         const controller = new AbortController();
         try {
-            const client = createGeminiClient(apiKey);
+            const client = createGeminiClient(googleApiKey);
             const resp = await client.generateImage({
                 model: imageGenModel,
                 prompt,
@@ -1191,13 +1439,29 @@ export default function App() {
 
     const isLoadingDrawer = isLoadingVariations && drawerState.mode === 'variations' && variationSuggestions.length === 0 && componentVariations.length === 0;
 
+    if (sharedPresentation) {
+        return (
+            <main className="shared-presentation" aria-label={sharedPresentation.styleName || 'Shared GEMUI design'}>
+                <iframe
+                    srcDoc={buildPreviewDocument(sharedPresentation.html)}
+                    title={sharedPresentation.styleName || 'Shared GEMUI design'}
+                    sandbox="allow-scripts"
+                    referrerPolicy="no-referrer"
+                />
+                {sharedPresentation.includePrompt && sharedPresentation.prompt && (
+                    <div className="shared-presentation-caption">{sharedPresentation.prompt}</div>
+                )}
+            </main>
+        );
+    }
+
     return (
         <>
             <Toast message={persistenceError || toastMessage} />
 
             <Header
                 hasStarted={hasStarted}
-                hasApiKey={hasApiKey}
+                hasApiKey={hasAnyKey}
                 showApiKeyButton={focusedArtifactIndex === null}
                 onNewDesign={handleNewDesign}
                 onShowHistory={handleShowHistory}
@@ -1230,9 +1494,12 @@ export default function App() {
                     closeApiKeyModal();
                     setPendingDestructiveAction({ kind: 'wipe-all' });
                 }}
-                hasExistingKey={hasApiKey}
+                hasExistingKey={Boolean(getKey(apiKeyProvider))}
                 isValidating={isValidatingApiKey}
                 validationError={apiKeyValidationError}
+                provider={apiKeyProvider}
+                connectedProviders={connectedProviders}
+                onProviderChange={setApiKeyProvider}
             />
 
             <ErrorModal
@@ -1240,7 +1507,7 @@ export default function App() {
                 onClose={hideError}
                 onChangeApiKey={() => {
                     hideError();
-                    openApiKeyModal(apiKey);
+                    openApiKeyModal(activeTextModel.provider);
                 }}
                 onRetry={lastPrompt ? () => handleSendMessage(lastPrompt) : undefined}
             />
@@ -1288,10 +1555,28 @@ export default function App() {
                                 <div className="share-preview-prompt">{sharePreview.prompt}</div>
                             </div>
                         </div>
+                        <fieldset className="share-options">
+                            <legend>Link experience</legend>
+                            <label>
+                                <input type="radio" name="share-mode" checked={shareMode === 'clean'} onChange={() => setShareMode('clean')} />
+                                <span><strong>Clean presentation</strong><small>Only the design, with no editor controls or close button.</small></span>
+                            </label>
+                            <label>
+                                <input type="radio" name="share-mode" checked={shareMode === 'editable'} onChange={() => setShareMode('editable')} />
+                                <span><strong>Editable copy</strong><small>Loads the design into GEMUI so the recipient can continue.</small></span>
+                            </label>
+                            <label className="share-prompt-option">
+                                <input type="checkbox" checked={shareIncludePrompt} onChange={(event) => setShareIncludePrompt(event.target.checked)} />
+                                Include the original prompt in the link
+                            </label>
+                        </fieldset>
                         <button
                             className="share-copy-btn"
                             onClick={async () => {
-                                const url = generateShareUrl(sharePreview.html, sharePreview.styleName, sharePreview.prompt);
+                                const url = generateShareUrl(sharePreview.html, sharePreview.styleName, sharePreview.prompt, {
+                                    mode: shareMode,
+                                    includePrompt: shareIncludePrompt,
+                                });
                                 await copyToClipboard(url);
                                 showToast('Link copied!');
                                 setSharePreview(null);
@@ -1657,6 +1942,8 @@ export default function App() {
                                                 artifactIndex={aIndex}
                                                 isFocused={isFocused}
                                                 onFocusIndex={focusArtifactByIndex}
+                                                onRetry={retryArtifact}
+                                                onRepairResponsive={repairResponsiveArtifact}
                                                 srcDocOverride={
                                                     (visualEditsEnabled || pendingFigmaExport) && isFocused
                                                         ? injectVisualEditor(artifact.html, artifact.id)
@@ -1769,6 +2056,12 @@ export default function App() {
                                     onSelectPrompt={(prompt) => setInputValue(prompt)}
                                     onSelectTheme={(theme) => setSelectedTheme(theme)}
                                     disabled={isLoading}
+                                />
+
+                                <ModelPicker
+                                    value={textModelId}
+                                    connectedProviders={connectedProviders}
+                                    onChange={chooseTextModel}
                                 />
                             </>
                         )}

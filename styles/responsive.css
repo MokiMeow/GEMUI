@@ -481,10 +481,6 @@
         gap: 8px;
     }
 
-    .image-gen-field:first-child {
-        grid-column: 1 / -1;
-    }
-
     .image-gen-btn {
         width: 100%;
     }
