@@ -20,6 +20,51 @@ export interface DesignDirection {
   motion: string;
 }
 
+export const FALLBACK_DESIGN_DIRECTIONS: readonly DesignDirection[] = Object.freeze([
+  {
+    name: 'Editorial narrative',
+    rationale: 'Organizes the requested content as a clear story with a strong reading sequence.',
+    signature: 'A contextual chapter marker that reinforces the current section.',
+    colors: [
+      { name: 'Canvas', value: '#f7f5f0' },
+      { name: 'Ink', value: '#1d1d1f' },
+      { name: 'Accent', value: '#315c8c' },
+      { name: 'Rule', value: '#c9c5bc' },
+    ],
+    typography: { display: 'Subject-appropriate display face', body: 'Highly readable sans-serif' },
+    layout: 'A narrative flow with clear sections, supporting context, and one primary action.',
+    motion: 'Subtle progress and state feedback only.',
+  },
+  {
+    name: 'Task-focused workspace',
+    rationale: 'Keeps the main task, its controls, and current state visible for efficient repeat use.',
+    signature: 'An adaptive command area tied directly to the live work surface.',
+    colors: [
+      { name: 'Surface', value: '#f4f6f8' },
+      { name: 'Text', value: '#18212b' },
+      { name: 'Action', value: '#1769aa' },
+      { name: 'Border', value: '#cad2dc' },
+    ],
+    typography: { display: 'Clear interface sans-serif', body: 'Clear interface sans-serif' },
+    layout: 'Persistent task controls beside an adaptive content workspace.',
+    motion: 'Functional state transitions with reduced-motion support.',
+  },
+  {
+    name: 'Visual showcase',
+    rationale: 'Lets the most important visual content lead while preserving direct navigation and action.',
+    signature: 'A responsive focal stage with controls that adapt to its content.',
+    colors: [
+      { name: 'Backdrop', value: '#111827' },
+      { name: 'Light', value: '#f9fafb' },
+      { name: 'Accent', value: '#6d5bd0' },
+      { name: 'Muted', value: '#9ca3af' },
+    ],
+    typography: { display: 'Confident display sans-serif', body: 'Neutral sans-serif' },
+    layout: 'A strong focal region followed by evidence, context, and a primary action.',
+    motion: 'A restrained focal transition with a no-motion alternative.',
+  },
+]);
+
 export type VisualEditOperation =
   | { type: 'setText'; id: string; text: string }
   | { type: 'setStyle'; id: string; style: Record<string, string> }
@@ -130,31 +175,31 @@ export const parseVisualEdit = (value: unknown): VisualEditResponse => {
   return { ops };
 };
 
-const stringSchema = { type: 'string' } as const;
+const stringSchema = { type: 'STRING' } as const;
 
 export const DESIGN_DIRECTIONS_SCHEMA = {
-  type: 'array',
+  type: 'ARRAY',
   minItems: 3,
   maxItems: 3,
   items: {
-    type: 'object',
+    type: 'OBJECT',
     required: DIRECTION_FIELDS,
     properties: {
       name: stringSchema,
       rationale: stringSchema,
       signature: stringSchema,
       colors: {
-        type: 'array',
+        type: 'ARRAY',
         minItems: 4,
         maxItems: 6,
         items: {
-          type: 'object',
+          type: 'OBJECT',
           required: ['name', 'value'],
           properties: { name: stringSchema, value: stringSchema },
         },
       },
       typography: {
-        type: 'object',
+        type: 'OBJECT',
         required: ['display', 'body'],
         properties: { display: stringSchema, body: stringSchema, utility: stringSchema },
       },
@@ -165,25 +210,24 @@ export const DESIGN_DIRECTIONS_SCHEMA = {
 } as const;
 
 export const VISUAL_EDIT_SCHEMA = {
-  type: 'object',
+  type: 'OBJECT',
   required: ['ops'],
   properties: {
     ops: {
-      type: 'array',
+      type: 'ARRAY',
       minItems: 1,
       maxItems: 20,
       items: {
-        type: 'object',
+        type: 'OBJECT',
         required: ['type', 'id'],
         properties: {
-          type: { type: 'string', enum: ['setText', 'setStyle', 'replaceOuterHTML', 'delete'] },
+          type: { type: 'STRING', enum: ['setText', 'setStyle', 'replaceOuterHTML', 'delete'] },
           id: stringSchema,
           text: stringSchema,
           outerHTML: stringSchema,
-          style: { type: 'object', additionalProperties: { type: 'string' } },
+          style: { type: 'OBJECT', additionalProperties: { type: 'STRING' } },
         },
       },
     },
   },
 } as const;
-

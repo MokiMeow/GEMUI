@@ -4,9 +4,11 @@
  * Created by Mohith | Original concept by Ammaar
  */
 
-import { createGenAI } from './utils/genai';
 import React, { useState, useCallback, useEffect, useRef } from 'react';
 import type { GeneratedImage, ImageGenAspectRatio, ImageGenModel, ImageGenResolution } from './components/ImageGeneratorPanel';
+import { createGeminiClient } from './services/gemini/client';
+import { createDesignBriefFromPrompt } from './services/gemini/prompts';
+import { FALLBACK_DESIGN_DIRECTIONS, type DesignDirection } from './services/gemini/schemas';
 
 // Types
 import { Artifact, Session } from './types';
@@ -26,6 +28,7 @@ import { useToast, useApiKey, useSessionStorage, useErrorModal, useFocusNavigati
 
 // Utils
 import { generateId } from './utils';
+import { mapWithConcurrency } from './utils/asyncPool';
 import { downloadHtml, downloadTextFile, copyToClipboard, downloadBatchAsZip } from './utils/download';
 import { validateOutgoingMessage, validateIncomingMessage, isValidIframeMessageSource, isValidIframeOrigin, sanitizeSelectionPayload, sanitizeExportTreePayload } from './utils/iframeSecurity';
 import { convertToReact, convertToVue, convertToTailwind, convertToShadcn, convertToMUI, convertToChakra, openInCodeSandbox, openInStackBlitz } from './utils/convert';
@@ -77,6 +80,19 @@ const PlusIcon = () => (
         <line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>
     </svg>
 );
+
+const visualDraftFromSelection = (selection: VisualSelection) => ({
+    textContent: selection.textContent || '',
+    color: selection.computed?.color || '',
+    backgroundColor: selection.computed?.backgroundColor || '',
+    fontSize: selection.computed?.fontSize || '',
+    fontWeight: selection.computed?.fontWeight || '',
+    padding: selection.computed?.padding || '',
+    margin: selection.computed?.margin || '',
+    borderRadius: selection.computed?.borderRadius || '',
+    border: selection.computed?.border || '',
+    opacity: selection.computed?.opacity || '',
+});
 
 export default function App() {
     // Session management
@@ -139,11 +155,11 @@ export default function App() {
     });
     const [inputValue, setInputValue] = useState<string>('');
     const [isLoading, setIsLoading] = useState<boolean>(false);
-    const lastPromptRef = useRef<string>('');
+    const [lastPrompt, setLastPrompt] = useState<string>('');
     const [placeholderIndex, setPlaceholderIndex] = useState(0);
     const placeholders = INITIAL_PLACEHOLDERS;
     const [mode, setMode] = useState<'chat' | 'visual'>('chat');
-    const [isNewDesignMode, setIsNewDesignMode] = useState<boolean>(false);
+    const [isNewDesignMode, setIsNewDesignMode] = useState<boolean>(currentSessionIndex === -1);
 
     // Drawer state
     const [drawerState, setDrawerState] = useState<{
@@ -206,7 +222,9 @@ export default function App() {
     // Refs
     const activeGenerationIdRef = useRef<string | null>(null);
     const abortControllerRef = useRef<AbortController | null>(null);
-    const historyRef = useRef(new Map<string, { past: string[]; future: string[] }>());
+    const [historyByArtifact, setHistoryByArtifact] = useState(
+        () => new Map<string, { past: string[]; future: string[] }>(),
+    );
     const inputRef = useRef<HTMLInputElement>(null);
     const gridScrollRef = useRef<HTMLDivElement>(null);
     const focusArtifactByIndex = useCallback((index: number) => setFocusedArtifactIndex(index), []);
@@ -215,11 +233,6 @@ export default function App() {
     const hasStarted = (sessions.length > 0 && !isNewDesignMode) || isLoading;
     const focusedArtifact = focusedArtifactIndex !== null ? currentSession?.artifacts[focusedArtifactIndex] : null;
     const visualEditsEnabled = mode === 'visual' && focusedArtifactIndex !== null;
-
-    // Persist "New" state across refresh: if no active session is selected, treat as new design mode.
-    useEffect(() => {
-        setIsNewDesignMode(currentSessionIndex === -1);
-    }, [currentSessionIndex]);
 
     const isFocusedFavorite = Boolean(
         focusedArtifact &&
@@ -246,13 +259,16 @@ export default function App() {
                     status: 'complete',
                 }],
             };
-            setSessions(prev => [...prev, newSession]);
-            setCurrentSessionIndex(sessions.length);
-            setFocusedArtifactIndex(0);
-            setMode('chat');
-            setIsNewDesignMode(false);
-            clearShareFromUrl();
-            showToast('Loaded shared design');
+            const timer = window.setTimeout(() => {
+                setSessions(prev => [...prev, newSession]);
+                setCurrentSessionIndex(sessions.length);
+                setFocusedArtifactIndex(0);
+                setMode('chat');
+                setIsNewDesignMode(false);
+                clearShareFromUrl();
+                showToast('Loaded shared design');
+            }, 0);
+            return () => window.clearTimeout(timer);
         }
     // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
@@ -329,6 +345,7 @@ export default function App() {
                 const sanitized = sanitizeSelectionPayload(data);
                 if (sanitized) {
                     setVisualSelection(sanitized);
+                    setVisualEditDraft(visualDraftFromSelection(sanitized));
                 }
             }
 
@@ -344,23 +361,6 @@ export default function App() {
         window.addEventListener('message', onMessage);
         return () => window.removeEventListener('message', onMessage);
     }, [pendingFigmaExport, showToast, visualEditsEnabled, focusedArtifact?.id, visualXrayEnabled, postToFocusedIframe]);
-
-    // Update visual edit draft when selection changes
-    useEffect(() => {
-        if (!visualSelection) return;
-        setVisualEditDraft({
-            textContent: visualSelection.textContent || '',
-            color: visualSelection.computed?.color || '',
-            backgroundColor: visualSelection.computed?.backgroundColor || '',
-            fontSize: visualSelection.computed?.fontSize || '',
-            fontWeight: visualSelection.computed?.fontWeight || '',
-            padding: visualSelection.computed?.padding || '',
-            margin: visualSelection.computed?.margin || '',
-            borderRadius: visualSelection.computed?.borderRadius || '',
-            border: visualSelection.computed?.border || '',
-            opacity: visualSelection.computed?.opacity || '',
-        });
-    }, [visualSelection]);
 
     // Send X-ray toggle to iframe
     useEffect(() => {
@@ -378,7 +378,8 @@ export default function App() {
             if (visualSelection.artifactId) {
                 postToFocusedIframe({ type: 'flashui:clear-selection', artifactId: visualSelection.artifactId });
             }
-            setVisualSelection(null);
+            const timer = window.setTimeout(() => setVisualSelection(null), 0);
+            return () => window.clearTimeout(timer);
         }
     }, [mode, visualSelection, postToFocusedIframe]);
 
@@ -486,7 +487,7 @@ export default function App() {
         const trimmedInput = promptToUse.trim();
 
         if (!trimmedInput || isLoading) return;
-        lastPromptRef.current = trimmedInput; // Store for retry
+        setLastPrompt(trimmedInput);
         if (!manualPrompt) setInputValue('');
 
         if (!apiKey) {
@@ -524,115 +525,52 @@ export default function App() {
         setIsNewDesignMode(false);
 
         try {
-            const ai = await createGenAI(apiKey);
+            const client = createGeminiClient(apiKey);
+            const theme = selectedTheme.id !== 'default'
+                ? `${selectedTheme.name}: ${selectedTheme.colors.join(', ')}. ${selectedTheme.description}`
+                : undefined;
+            const brief = createDesignBriefFromPrompt(trimmedInput, 'laptop', theme);
+            const wantsImageEmbedded = /\b(add|include|put|use|with|show)\s+(this|my|the)?\s*(image|photo|picture|logo|pic|avatar|icon)\b/i.test(trimmedInput)
+                || /\b(my|this)\s*(image|photo|picture|logo|pic|avatar)\b/i.test(trimmedInput);
+            const references = referenceImages.slice(0, 4).map((image, index) => ({
+                name: image.name,
+                role: wantsImageEmbedded ? 'both' as const : 'style' as const,
+                ...(wantsImageEmbedded ? { placeholder: `__GEMUI_REFERENCE_${index + 1}__` } : {}),
+                base64: image.base64,
+                mimeType: image.mimeType,
+            }));
 
-            const themeInstruction = selectedTheme.id !== 'default'
-                ? `Use the "${selectedTheme.name}" color theme with these colors: ${selectedTheme.colors.join(', ')}. ${selectedTheme.description}.`
-                : '';
-
-            const referenceInstruction = referenceImages.length > 0
-                ? `**REFERENCE IMAGES PROVIDED:** The user has attached ${referenceImages.length} reference image(s). These images serve TWO purposes:
-1. **Style Reference**: Analyze their visual style, colors, layout patterns, and aesthetic to inspire your design.
-2. **Content to Include**: If the image appears to be content (photo, logo, avatar, product image), include it directly in the design using a placeholder that represents where it would go.`
-                : '';
-
-            const stylePrompt = `Generate 3 distinct, highly evocative design directions for: "${trimmedInput}".
-${themeInstruction}
-${referenceInstruction}
-**STRICT IP SAFEGUARD:** Never use artist or brand names. Use physical and material metaphors.
-Return ONLY a raw JSON array of 3 creative names (e.g. ["Tactile Risograph Press", "Kinetic Silhouette Balance", "Primary Pigment Gridwork"]).`;
-
-            const styleContents: any[] = [{ role: 'user', parts: [{ text: stylePrompt }] }];
-            referenceImages.slice(0, 4).forEach((img) => {
-                if (img?.base64 && img?.mimeType) styleContents[0].parts.push({ inlineData: { mimeType: img.mimeType, data: img.base64 } });
-            });
-
-            const styleResponse = await ai.models.generateContent({
-                model: 'gemini-3-flash-preview',
-                contents: styleContents
-            });
-
-            let generatedStyles: string[] = [];
-            const styleText = styleResponse.text || '[]';
-            const jsonMatch = styleText.match(/\[[\s\S]*\]/);
-            if (jsonMatch) {
-                try {
-                    generatedStyles = JSON.parse(jsonMatch[0]);
-                } catch {
-                    // The fallback directions below keep generation usable.
-                }
+            let directions: DesignDirection[];
+            try {
+                directions = await client.planDirections(brief, references, abortSignal);
+            } catch (error) {
+                if (abortSignal.aborted) throw error;
+                directions = [...FALLBACK_DESIGN_DIRECTIONS];
             }
-            if (!generatedStyles || generatedStyles.length < 3) {
-                generatedStyles = ["Primary Pigment Gridwork", "Tactile Risograph Layering", "Kinetic Silhouette Balance"];
-            }
-            generatedStyles = generatedStyles.slice(0, 3);
 
             setSessions(prev => prev.map(s => s.id !== sessionId ? s : {
                 ...s,
-                artifacts: s.artifacts.map((art, i) => ({ ...art, styleName: generatedStyles[i] }))
+                artifacts: s.artifacts.map((art, i) => ({ ...art, styleName: directions[i].name }))
             }));
 
-            const generateArtifact = async (artifact: Artifact, styleInstruction: string) => {
+            const generateArtifact = async (artifact: Artifact, direction: DesignDirection) => {
                 try {
-                    const imagePlaceholders = referenceImages.slice(0, 4).map((_, i) => `__FLASHUI_IMAGE_${i + 1}__`);
-                    const wantsImageEmbedded = /\b(add|include|put|use|with|show)\s+(this|my|the)?\s*(image|photo|picture|logo|pic|avatar|icon)\b/i.test(trimmedInput)
-                        || /\b(my|this)\s*(image|photo|picture|logo|pic|avatar)\b/i.test(trimmedInput);
-                    const refImageInstruction = referenceImages.length > 0
-                        ? wantsImageEmbedded
-                            ? `**USER IMAGES:** The user wants their uploaded image(s) INCLUDED in the design. Use these EXACT placeholder values as img src:
-${imagePlaceholders.map((p, i) => `   - Image ${i + 1}: src="${p}"`).join('\n')}
-These will be replaced with actual images automatically.`
-                            : `**REFERENCE IMAGES:** The user provided ${referenceImages.length} reference image(s) for STYLE INSPIRATION ONLY. Analyze their visual style, colors, layout patterns, and typography. Apply this aesthetic to your design. Do NOT include the actual images in the output - just match their style.`
-                        : '';
-
-                    const prompt = `
-You are Flash UI. Create a stunning, high-fidelity UI component for: "${trimmedInput}".
-
-**CONCEPTUAL DIRECTION: ${styleInstruction}**
-${themeInstruction ? `**COLOR THEME: ${themeInstruction}**` : ''}
-${refImageInstruction}
-
-**VISUAL EXECUTION RULES:**
-1. **Materiality**: Use the specified metaphor to drive every CSS choice. (e.g. if Risograph, use \`feTurbulence\` for grain and \`mix-blend-mode: multiply\` for ink layering).
-2. **Typography**: Use high-quality web fonts. Pair a bold sans-serif with a refined monospace for data.
-3. **Motion**: Include subtle, high-performance CSS/JS animations (hover transitions, entry reveals).
-4. **IP SAFEGUARD**: No artist names or trademarks.
-5. **Layout**: Be bold with negative space and hierarchy. Avoid generic cards.
-${referenceImages.length > 0 ? '6. **REFERENCE MATCH**: Your design MUST reflect the style, colors, and aesthetic of the provided reference images.' : ''}
-
-Return ONLY RAW HTML. No markdown fences.
-          `.trim();
-
-                    const contents: any[] = [{ parts: [{ text: prompt }], role: "user" }];
-                    referenceImages.slice(0, 4).forEach((img) => {
-                        if (img?.base64 && img?.mimeType) contents[0].parts.push({ inlineData: { mimeType: img.mimeType, data: img.base64 } });
-                    });
-
-                    const responseStream = await ai.models.generateContentStream({
-                        model: 'gemini-3-flash-preview',
-                        contents,
-                    });
-
                     let accumulatedHtml = '';
                     let lastUiUpdate = 0;
-                    for await (const chunk of responseStream) {
-                        // Check both abort signal and generation ID
+                    for await (const text of client.streamArtifact(brief, direction, references, abortSignal)) {
                         if (abortSignal.aborted || activeGenerationIdRef.current !== sessionId) return;
-                        const text = chunk.text;
-                        if (typeof text === 'string') {
-                            accumulatedHtml += text;
-                            const now = Date.now();
-                            if (now - lastUiUpdate > 50) {
-                                lastUiUpdate = now;
-                                setSessions(prev => prev.map(sess =>
-                                    sess.id === sessionId ? {
-                                        ...sess,
-                                        artifacts: sess.artifacts.map(art =>
-                                            art.id === artifact.id ? { ...art, html: accumulatedHtml } : art
-                                        )
-                                    } : sess
-                                ));
-                            }
+                        accumulatedHtml += text;
+                        const now = Date.now();
+                        if (now - lastUiUpdate > 50) {
+                            lastUiUpdate = now;
+                            setSessions(prev => prev.map(sess =>
+                                sess.id === sessionId ? {
+                                    ...sess,
+                                    artifacts: sess.artifacts.map(art =>
+                                        art.id === artifact.id ? { ...art, html: accumulatedHtml } : art
+                                    )
+                                } : sess
+                            ));
                         }
                     }
 
@@ -643,9 +581,9 @@ Return ONLY RAW HTML. No markdown fences.
                     if (finalHtml.endsWith('```')) finalHtml = finalHtml.substring(0, finalHtml.length - 3).trimEnd();
 
                     // Replace image placeholders with actual image data URLs
-                    referenceImages.slice(0, 4).forEach((img, i) => {
-                        const placeholder = `__FLASHUI_IMAGE_${i + 1}__`;
-                        finalHtml = finalHtml.split(placeholder).join(img.dataUrl);
+                    references.forEach((reference, index) => {
+                        if (!reference.placeholder) return;
+                        finalHtml = finalHtml.split(reference.placeholder).join(referenceImages[index].dataUrl);
                     });
 
                     setSessions(prev => prev.map(sess =>
@@ -656,19 +594,22 @@ Return ONLY RAW HTML. No markdown fences.
                             )
                         } : sess
                     ));
-                } catch (e: any) {
+                } catch {
+                    if (abortSignal.aborted || activeGenerationIdRef.current !== sessionId) return;
                     setSessions(prev => prev.map(sess =>
                         sess.id === sessionId ? {
                             ...sess,
                             artifacts: sess.artifacts.map(art =>
-                                art.id === artifact.id ? { ...art, html: `<div style="color: #ff6b6b; padding: 20px;">Error: ${e.message}</div>`, status: 'error' } : art
+                                art.id === artifact.id ? { ...art, html: '', status: 'error' } : art
                             )
                         } : sess
                     ));
                 }
             };
 
-            await Promise.all(placeholderArtifacts.map((art, i) => generateArtifact(art, generatedStyles[i])));
+            await mapWithConcurrency(placeholderArtifacts, 2, (artifact, index) => (
+                generateArtifact(artifact, directions[index])
+            ));
 
         } catch (e: any) {
             handleApiError(e);
@@ -733,12 +674,14 @@ Return ONLY RAW HTML. No markdown fences.
 
     // Visual editing helpers
     const pushHistory = useCallback((artifactId: string, html: string) => {
-        const entry = historyRef.current.get(artifactId) || { past: [], future: [] };
-        entry.past.push(html);
-        if (entry.past.length > 25) entry.past.shift();
-        entry.future = [];
-        historyRef.current.set(artifactId, entry);
-    }, []);
+        setHistoryByArtifact((current) => {
+            const next = new Map(current);
+            const existing = current.get(artifactId);
+            const past = [...(existing?.past || []), html].slice(-25);
+            next.set(artifactId, { past, future: [] });
+            return next;
+        });
+    }, [setHistoryByArtifact]);
 
     const applyArtifactHtml = useCallback((artifactId: string, nextHtml: string) => {
         if (!currentSession) return;
@@ -754,16 +697,25 @@ Return ONLY RAW HTML. No markdown fences.
         );
     }, [currentSession, pushHistory, setSessions]);
 
-    const canUndo = focusedArtifact ? (historyRef.current.get(focusedArtifact.id)?.past.length || 0) > 0 : false;
-    const canRedo = focusedArtifact ? (historyRef.current.get(focusedArtifact.id)?.future.length || 0) > 0 : false;
+    const focusedHistory = focusedArtifact ? historyByArtifact.get(focusedArtifact.id) : undefined;
+    const canUndo = Boolean(focusedHistory?.past.length);
+    const canRedo = Boolean(focusedHistory?.future.length);
 
     const undoVisual = () => {
         if (!focusedArtifact) return;
-        const entry = historyRef.current.get(focusedArtifact.id);
+        const entry = historyByArtifact.get(focusedArtifact.id);
         if (!entry || entry.past.length === 0) return;
-        const prevHtml = entry.past.pop() as string;
-        entry.future.push(focusedArtifact.html);
-        historyRef.current.set(focusedArtifact.id, entry);
+        const prevHtml = entry.past[entry.past.length - 1];
+        setHistoryByArtifact((current) => {
+            const next = new Map(current);
+            const latest = current.get(focusedArtifact.id);
+            if (!latest?.past.length) return current;
+            next.set(focusedArtifact.id, {
+                past: latest.past.slice(0, -1),
+                future: [...latest.future, focusedArtifact.html],
+            });
+            return next;
+        });
         setSessions((prev) =>
             prev.map((s) =>
                 s.id === currentSession?.id
@@ -775,11 +727,19 @@ Return ONLY RAW HTML. No markdown fences.
 
     const redoVisual = () => {
         if (!focusedArtifact) return;
-        const entry = historyRef.current.get(focusedArtifact.id);
+        const entry = historyByArtifact.get(focusedArtifact.id);
         if (!entry || entry.future.length === 0) return;
-        const nextHtml = entry.future.pop() as string;
-        entry.past.push(focusedArtifact.html);
-        historyRef.current.set(focusedArtifact.id, entry);
+        const nextHtml = entry.future[entry.future.length - 1];
+        setHistoryByArtifact((current) => {
+            const next = new Map(current);
+            const latest = current.get(focusedArtifact.id);
+            if (!latest?.future.length) return current;
+            next.set(focusedArtifact.id, {
+                past: [...latest.past, focusedArtifact.html].slice(-25),
+                future: latest.future.slice(0, -1),
+            });
+            return next;
+        });
         setSessions((prev) =>
             prev.map((s) =>
                 s.id === currentSession?.id
@@ -834,29 +794,15 @@ Return ONLY RAW HTML. No markdown fences.
             return;
         }
         setIsLoading(true);
+        const controller = new AbortController();
+        abortControllerRef.current = controller;
         try {
-            const ai = await createGenAI(apiKey);
-
-            const prompt = `You are Flash UI. The user selected a specific element and wants to edit ONLY that element.
-Return ONLY raw JSON: { "ops": [ ... ] }
-Allowed ops for id "${visualSelection.flashId}":
-1) { "type": "setText", "id": "...", "text": "..." }
-2) { "type": "setStyle", "id": "...", "style": { "color": "...", "background-color": "...", "font-size": "...", "padding": "...", "margin": "...", "border-radius": "..." } }
-3) { "type": "replaceOuterHTML", "id": "...", "outerHTML": "..." }
-4) { "type": "delete", "id": "..." }
-User instruction: ${instruction}
-Selected element: ${visualSelection.outerHTML}`;
-
-            const response = await ai.models.generateContent({
-                model: 'gemini-3-flash-preview',
-                contents: [{ role: 'user', parts: [{ text: prompt }] }],
-            });
-
-            const text = (response.text || '').trim();
-            const jsonMatch = text.match(/\{[\s\S]*\}/);
-            if (!jsonMatch) { showToast('AI returned invalid JSON'); return; }
-            const parsed = JSON.parse(jsonMatch[0]) as any;
-            const ops = Array.isArray(parsed?.ops) ? parsed.ops : [];
+            const client = createGeminiClient(apiKey);
+            const { ops } = await client.editArtifact({
+                selectedId: visualSelection.flashId,
+                selectedOuterHtml: visualSelection.outerHTML,
+                instruction,
+            }, controller.signal);
             if (ops.length === 0) { showToast('No ops returned'); return; }
 
             let updatedHtml = focusedArtifact.html;
@@ -891,8 +837,9 @@ Selected element: ${visualSelection.outerHTML}`;
             setVisualAiPrompt('');
             showToast('Applied AI edit');
         } catch (e: any) {
-            handleApiError(e);
+            if (!controller.signal.aborted) handleApiError(e);
         } finally {
+            if (abortControllerRef.current === controller) abortControllerRef.current = null;
             setIsLoading(false);
         }
     };
@@ -931,25 +878,23 @@ Selected element: ${visualSelection.outerHTML}`;
             return;
         }
         setIsLoading(true);
+        const controller = new AbortController();
+        abortControllerRef.current = controller;
         try {
-            const ai = await createGenAI(apiKey);
-
-            const prompt = `You are Flash UI. Take this existing HTML and ${chip.prompt}.
-Keep the same overall structure but apply the style transformation.
-Return ONLY the modified RAW HTML. No markdown fences. No explanations.
-
-Original HTML:
-${artifact.html}`;
-
-            const response = await ai.models.generateContent({
-                model: 'gemini-3-flash-preview',
-                contents: [{ role: 'user', parts: [{ text: prompt }] }],
-            });
-
-            let newHtml = (response.text || '').trim();
-            if (newHtml.startsWith('```html')) newHtml = newHtml.substring(7).trimStart();
-            if (newHtml.startsWith('```')) newHtml = newHtml.substring(3).trimStart();
-            if (newHtml.endsWith('```')) newHtml = newHtml.substring(0, newHtml.length - 3).trimEnd();
+            const client = createGeminiClient(apiKey);
+            const brief = createDesignBriefFromPrompt(currentSession.prompt);
+            const direction: DesignDirection = {
+                ...FALLBACK_DESIGN_DIRECTIONS[0],
+                name: artifact.styleName,
+                rationale: `Preserve the existing ${artifact.styleName} direction while applying the requested refinement.`,
+            };
+            const newHtml = await client.generateVariation({
+                brief,
+                direction,
+                references: [],
+                currentHtml: artifact.html,
+                instruction: chip.prompt,
+            }, controller.signal);
 
             if (newHtml && newHtml !== artifact.html) {
                 applyArtifactHtml(artifact.id, newHtml);
@@ -958,8 +903,9 @@ ${artifact.html}`;
                 showToast('No changes applied');
             }
         } catch (e: any) {
-            handleApiError(e);
+            if (!controller.signal.aborted) handleApiError(e);
         } finally {
+            if (abortControllerRef.current === controller) abortControllerRef.current = null;
             setIsLoading(false);
         }
     };
@@ -1030,22 +976,15 @@ ${artifact.html}`;
 
         setImageGenError(null);
         setIsImageLoading(true);
+        const controller = new AbortController();
         try {
-            const ai = await createGenAI(apiKey);
-
-            const config: any = {
-                responseModalities: ['TEXT', 'IMAGE'],
-                imageConfig: {
-                    aspectRatio: imageGenAspectRatio,
-                    imageSize: imageGenResolution,
-                },
-            };
-
-            const resp = await ai.models.generateContent({
+            const client = createGeminiClient(apiKey);
+            const resp = await client.generateImage({
                 model: imageGenModel,
-                contents: [{ role: 'user', parts: [{ text: prompt }] }],
-                config,
-            });
+                prompt,
+                aspectRatio: imageGenAspectRatio,
+                imageSize: imageGenResolution,
+            }, controller.signal);
 
             const images = extractInlineImages(resp);
             if (images.length === 0) {
@@ -1181,7 +1120,7 @@ ${artifact.html}`;
                     hideError();
                     openApiKeyModal(apiKey);
                 }}
-                onRetry={lastPromptRef.current ? () => handleSendMessage(lastPromptRef.current) : undefined}
+                onRetry={lastPrompt ? () => handleSendMessage(lastPrompt) : undefined}
             />
 
             <KeyboardShortcutsModal
@@ -1317,7 +1256,7 @@ ${artifact.html}`;
                                 <div className="history-actions">
                                     <button onClick={() => {
                                         clearAllSessions();
-                                        historyRef.current.clear();
+                                        setHistoryByArtifact(new Map());
                                         setDrawerState(s => ({ ...s, isOpen: false }));
                                         showToast('Cleared');
                                     }}>
