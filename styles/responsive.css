@@ -314,7 +314,7 @@
     .stage-container.mode-focus .artifact-card.focused {
         position: fixed;
         top: calc(112px + var(--safe-top));
-        bottom: calc(152px + var(--safe-bottom));
+        bottom: calc(176px + var(--safe-bottom));
         left: 8px;
         right: 8px;
         width: auto;
