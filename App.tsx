@@ -63,6 +63,7 @@ import { generateShareUrl, parseSharedDesignFromUrl, clearShareFromUrl, hasShare
 import { downloadTokensAsJson } from './utils/designSystem';
 import { analyzeArtifactHtml } from './artifactTools';
 import { rememberProjectInstruction } from './services/memory/projectMemory';
+import { applyVisualAiEdit } from './services/visual/applyVisualAiEdit';
 
 // Components
 import {
@@ -106,7 +107,6 @@ import {
     setTextById,
     setUserStyles,
     deleteById,
-    replaceOuterHtmlById,
 } from './flashHtml';
 
 // Icons for input bar
@@ -246,6 +246,10 @@ export default function App() {
     // Visual editing state
     const [visualSelection, setVisualSelection] = useState<VisualSelection | null>(null);
     const [visualAiPrompt, setVisualAiPrompt] = useState<string>('');
+    const [visualAiFeedback, setVisualAiFeedback] = useState<{
+        tone: 'working' | 'success' | 'error';
+        message: string;
+    } | null>(null);
     const [visualXrayEnabled, setVisualXrayEnabled] = useState<boolean>(false);
     const [visualEditDraft, setVisualEditDraft] = useState({
         textContent: '',
@@ -470,6 +474,14 @@ export default function App() {
                 // Send current X-ray state to newly ready iframe
                 if (visualEditsEnabled && focusedArtifact?.id === data.artifactId) {
                     postToFocusedIframe({ type: 'flashui:set-xray', artifactId: data.artifactId, enabled: visualXrayEnabled });
+                    const selected = visualSelection;
+                    if (selected && selected.artifactId === data.artifactId) {
+                        postToFocusedIframe({
+                            type: 'flashui:select-by-id',
+                            artifactId: data.artifactId,
+                            flashId: selected.flashId,
+                        });
+                    }
                 }
             }
 
@@ -478,6 +490,7 @@ export default function App() {
                 // Sanitize and limit payload sizes
                 const sanitized = sanitizeSelectionPayload(data);
                 if (sanitized) {
+                    if (sanitized.flashId !== visualSelection?.flashId) setVisualAiFeedback(null);
                     setVisualSelection(sanitized);
                     setVisualEditDraft(visualDraftFromSelection(sanitized));
                 }
@@ -489,7 +502,7 @@ export default function App() {
         };
         window.addEventListener('message', onMessage);
         return () => window.removeEventListener('message', onMessage);
-    }, [pendingFigmaExport, visualEditsEnabled, focusedArtifact?.id, visualXrayEnabled, postToFocusedIframe, startFigmaTreeRequest]);
+    }, [pendingFigmaExport, visualEditsEnabled, focusedArtifact?.id, visualSelection, visualXrayEnabled, postToFocusedIframe, startFigmaTreeRequest]);
 
     // Send X-ray toggle to iframe
     useEffect(() => {
@@ -1167,54 +1180,50 @@ export default function App() {
         const instruction = visualAiPrompt.trim();
         if (!instruction) return;
         if (!apiKey) {
+            setVisualAiFeedback({ tone: 'error', message: `Connect ${activeTextModel.label} before applying an AI change.` });
             openApiKeyModal();
             return;
         }
+        const selectedId = visualSelection.flashId;
         setIsLoading(true);
+        setVisualAiFeedback({ tone: 'working', message: `${activeTextModel.shortLabel} is editing the selected element.` });
         const controller = new AbortController();
         abortControllerRef.current = controller;
         try {
             const client = createTextClient({ modelId: textModelId, apiKey });
+            const direction = focusedArtifact.direction
+                || FALLBACK_DESIGN_DIRECTIONS[(focusedArtifactIndex ?? 0) % FALLBACK_DESIGN_DIRECTIONS.length];
             const { ops } = await client.editArtifact({
-                selectedId: visualSelection.flashId,
+                selectedId,
                 selectedOuterHtml: visualSelection.outerHTML,
+                selectedComputedStyles: visualSelection.computed,
+                currentHtml: focusedArtifact.html,
+                projectPrompt: currentSession.prompt,
+                direction,
+                memory: (currentSession.memory || []).map((entry) => entry.text),
                 instruction,
             }, controller.signal);
-            if (ops.length === 0) { showToast('No ops returned'); return; }
-
-            let updatedHtml = focusedArtifact.html;
-            const allowedStyleKeys = new Set(['color', 'background-color', 'font-size', 'font-weight', 'padding', 'margin', 'border-radius', 'border', 'opacity']);
-
-            for (const op of ops) {
-                if (!op || typeof op !== 'object') continue;
-                if (op.id !== visualSelection.flashId) continue;
-                if (op.type === 'setText' && typeof op.text === 'string') {
-                    const next = setTextById(updatedHtml, op.id, op.text.slice(0, 4000));
-                    if (next) updatedHtml = next;
-                } else if (op.type === 'setStyle' && op.style && typeof op.style === 'object') {
-                    const filtered: Record<string, string> = {};
-                    for (const [k, v] of Object.entries(op.style)) {
-                        if (!allowedStyleKeys.has(k)) continue;
-                        if (typeof v !== 'string') continue;
-                        filtered[k] = v.slice(0, 200);
-                    }
-                    const next = setUserStyles(updatedHtml, op.id, filtered);
-                    if (next) updatedHtml = next;
-                } else if (op.type === 'delete') {
-                    const next = deleteById(updatedHtml, op.id);
-                    if (next) updatedHtml = next;
-                } else if (op.type === 'replaceOuterHTML' && typeof op.outerHTML === 'string') {
-                    const next = replaceOuterHtmlById(updatedHtml, op.id, op.outerHTML);
-                    if (next) updatedHtml = next;
-                }
+            const result = applyVisualAiEdit({ html: focusedArtifact.html, selectedId, ops });
+            if (!result.changed) {
+                setVisualAiFeedback({ tone: 'error', message: result.summary });
+                showToast('No selected-element change was applied');
+                return;
             }
 
-            if (updatedHtml === focusedArtifact.html) { showToast('No changes applied'); return; }
-            applyArtifactHtml(focusedArtifact.id, updatedHtml);
+            applyArtifactHtml(focusedArtifact.id, result.html);
+            setSessions((existingSessions) => existingSessions.map((session) => session.id !== currentSession.id ? session : {
+                ...session,
+                memory: rememberProjectInstruction(session.memory || [], instruction),
+            }));
             setVisualAiPrompt('');
-            showToast('Applied AI edit');
-        } catch (e: any) {
-            if (!controller.signal.aborted) handleApiError(e);
+            setVisualAiFeedback({ tone: 'success', message: result.summary });
+            if (result.deleted) setVisualSelection(null);
+            showToast(result.summary);
+        } catch (error: unknown) {
+            if (!controller.signal.aborted) {
+                setVisualAiFeedback({ tone: 'error', message: generationFailureMessage(error) });
+                handleApiError(error);
+            }
         } finally {
             if (abortControllerRef.current === controller) abortControllerRef.current = null;
             setIsLoading(false);
@@ -1238,6 +1247,7 @@ export default function App() {
         setMode('visual');
         setVisualSelection(null);
         setVisualAiPrompt('');
+        setVisualAiFeedback(null);
         // Show mobile warning if on small screen
         if (window.innerWidth <= 640) {
             showToast('Use desktop for better editing experience');
@@ -2024,9 +2034,14 @@ export default function App() {
                 isLoading={isLoading}
                 canUndo={canUndo}
                 canRedo={canRedo}
+                activeModelLabel={activeTextModel.shortLabel}
+                aiFeedback={visualAiFeedback}
                 onClose={() => setMode('chat')}
                 onDraftChange={(draft) => setVisualEditDraft(d => ({ ...d, ...draft }))}
-                onAiPromptChange={setVisualAiPrompt}
+                onAiPromptChange={(prompt) => {
+                    setVisualAiPrompt(prompt);
+                    setVisualAiFeedback(null);
+                }}
                 onApplyText={applyDraftText}
                 onApplyStyles={applyDraftStyles}
                 onRunAiEdit={runVisualAiEdit}

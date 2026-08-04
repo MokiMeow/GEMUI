@@ -32,6 +32,11 @@ export interface VisualEditDraft {
     opacity: string;
 }
 
+export interface VisualAiFeedback {
+    tone: 'working' | 'success' | 'error';
+    message: string;
+}
+
 interface VisualSidebarProps {
     isOpen: boolean;
     visualSelection: VisualSelection | null;
@@ -41,6 +46,8 @@ interface VisualSidebarProps {
     isLoading: boolean;
     canUndo: boolean;
     canRedo: boolean;
+    activeModelLabel: string;
+    aiFeedback: VisualAiFeedback | null;
     onClose: () => void;
     onDraftChange: (draft: Partial<VisualEditDraft>) => void;
     onAiPromptChange: (prompt: string) => void;
@@ -62,6 +69,8 @@ export const VisualSidebar: React.FC<VisualSidebarProps> = ({
     isLoading,
     canUndo,
     canRedo,
+    activeModelLabel,
+    aiFeedback,
     onClose,
     onDraftChange,
     onAiPromptChange,
@@ -252,6 +261,7 @@ export const VisualSidebar: React.FC<VisualSidebarProps> = ({
                             <div className="section-title" id="visual-ai-title">AI adjustment</div>
                             <div className="property-group">
                                 <label className="property-label" htmlFor="visual-ai-prompt">Describe one change</label>
+                                <p className="visual-ai-scope">Edits this element with {activeModelLabel}</p>
                                 <textarea
                                     id="visual-ai-prompt"
                                     className="property-textarea compact"
@@ -261,8 +271,14 @@ export const VisualSidebar: React.FC<VisualSidebarProps> = ({
                                     disabled={isLoading}
                                 />
                                 <button className="sidebar-btn" onClick={onRunAiEdit} disabled={isLoading || !visualAiPrompt.trim()}>
-                                    <SparklesIcon /> Apply AI change
+                                    <SparklesIcon /> {isLoading ? 'Applying change...' : 'Apply AI change'}
                                 </button>
+                                {aiFeedback && (
+                                    <div className={`visual-ai-feedback ${aiFeedback.tone}`} role="status" aria-live="polite">
+                                        {aiFeedback.message}
+                                    </div>
+                                )}
+                                <p className="visual-ai-hint">For section or page-wide changes, use the main prompt.</p>
                             </div>
                         </section>
                     )}

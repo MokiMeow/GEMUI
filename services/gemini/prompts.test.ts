@@ -3,6 +3,7 @@ import {
   buildArtifactRequest,
   buildDirectionRequest,
   buildVariationRequest,
+  buildVisualEditRequest,
   type DesignBrief,
 } from './prompts';
 import type { DesignDirection, ReferenceManifestItem } from './schemas';
@@ -78,6 +79,34 @@ describe('GEMUI prompt pipeline', () => {
     expect(request.prompt).toContain('Keep the field-note typography');
     expect(request.prompt).toContain('Retain the route ribbon');
     expect(request.prompt).toContain('Project memory');
+  });
+
+  it('gives selected-element edits enough visual and project context to make an effective patch', () => {
+    const currentHtml = '<!doctype html><html><body><section data-flashui-id="hero"><h1 data-flashui-id="title">A very loud title</h1><p>Supporting copy</p></section></body></html>';
+    const input = {
+      selectedId: 'title',
+      selectedOuterHtml: '<h1 data-flashui-id="title">A very loud title</h1>',
+      selectedComputedStyles: {
+        color: 'rgb(255, 255, 255)',
+        fontSize: '53.76px',
+        margin: '0px 0px 24px',
+      },
+      currentHtml,
+      projectPrompt: 'Create a calm personal finance dashboard',
+      direction,
+      memory: ['Keep the muted purple palette'],
+      instruction: 'Make this heading quieter and more compact',
+    };
+
+    const request = buildVisualEditRequest(input);
+
+    expect(request.prompt).toContain('fontSize');
+    expect(request.prompt).toContain('53.76px');
+    expect(request.prompt).toContain(currentHtml);
+    expect(request.prompt).toContain('Create a calm personal finance dashboard');
+    expect(request.prompt).toContain('Field Notes');
+    expect(request.prompt).toContain('Keep the muted purple palette');
+    expect(request.prompt).toContain('Keep every operation scoped to the exact selected ID: title');
   });
 });
 
