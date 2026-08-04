@@ -20,7 +20,7 @@ export const PrivacyModal: React.FC<PrivacyModalProps> = ({ isOpen, onAccept }) 
     return (
         <Dialog
             isOpen={isOpen}
-            title="Welcome to Flash UI"
+            title="Welcome to GEMUI"
             onClose={onAccept}
             dismissible={false}
             contentClassName="modal-content privacy-modal"
@@ -53,7 +53,7 @@ export const PrivacyModal: React.FC<PrivacyModalProps> = ({ isOpen, onAccept }) 
                         </li>
                     </ul>
                     <p className="privacy-terms">
-                        By using Flash UI, you agree to{' '}
+                        By using GEMUI, you agree to{' '}
                         <a href="https://ai.google.dev/gemini-api/terms" target="_blank" rel="noreferrer">
                             Google's Gemini API Terms
                         </a>

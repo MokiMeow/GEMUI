@@ -29,7 +29,7 @@ export const EmptyState: React.FC<EmptyStateProps> = ({
     return (
         <div className={`empty-state ${hasStarted ? 'fade-out' : ''}`}>
             <div className="empty-content">
-                <h1>Flash UI</h1>
+                <h1>GEMUI</h1>
                 <p>Creative UI generation in a flash</p>
                 {!hasApiKey ? (
                     <div className="api-key-prompt">

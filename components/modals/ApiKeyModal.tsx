@@ -47,7 +47,7 @@ export const ApiKeyModal: React.FC<ApiKeyModalProps> = ({
         <Dialog isOpen={isOpen} title="Gemini API Key" onClose={onClose} initialFocusRef={inputRef}>
                 <div className="modal-body">
                     <p className="modal-description">
-                        Enter your Gemini API key to use Flash UI. Get your free API key from{' '}
+                        Enter your Gemini API key to use GEMUI. Get your free API key from{' '}
                         <a href="https://aistudio.google.com/apikey" target="_blank" rel="noreferrer">
                             Google AI Studio
                         </a>

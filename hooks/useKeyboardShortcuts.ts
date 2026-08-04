@@ -31,6 +31,7 @@ export const useKeyboardShortcuts = (params: {
 
     useEffect(() => {
         const onKeyDown = (e: KeyboardEvent) => {
+            if (e.defaultPrevented) return;
             const target = e.target as HTMLElement | null;
             const isTypingContext = Boolean(
                 target &&

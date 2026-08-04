@@ -414,6 +414,9 @@
 }
 
 .variation-card {
+    width: 100%;
+    color: inherit;
+    text-align: left;
     background: var(--bg-tertiary);
     border: 1px solid var(--border-default);
     border-radius: var(--radius-md);

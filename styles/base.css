@@ -13,8 +13,8 @@
     /* Text hierarchy */
     --text-primary: #fafafa;
     --text-secondary: #a1a1aa;
-    --text-tertiary: #71717a;
-    --text-muted: #52525b;
+    --text-tertiary: #8b8b95;
+    --text-muted: #85858f;
 
     /* Accent colors - neutral grey */
     --accent-blue: rgba(255, 255, 255, 0.9);

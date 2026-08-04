@@ -1355,12 +1355,12 @@ export default function App() {
                             <>
                                 <div className="variations-grid">
                                     {componentVariations.map((v, i) => (
-                                        <div key={i} className="variation-card" onClick={() => applyVariation(v.html)}>
+                                        <button type="button" key={i} className="variation-card" onClick={() => applyVariation(v.html)}>
                                             <div className="variation-preview">
                                                 <iframe srcDoc={buildPreviewDocument(v.html)} title={v.name} sandbox="allow-scripts" referrerPolicy="no-referrer" />
                                             </div>
                                             <div className="variation-label">{v.name}</div>
-                                        </div>
+                                        </button>
                                     ))}
                                 </div>
                                 <button
@@ -1649,7 +1649,7 @@ export default function App() {
                             <div key={session.id} className={`session-group ${positionClass}`}>
                                 <div className="artifact-grid" ref={sIndex === currentSessionIndex ? gridScrollRef : null}>
                                     {session.artifacts.map((artifact, aIndex) => {
-                                        const isFocused = focusedArtifactIndex === aIndex;
+                                        const isFocused = sIndex === currentSessionIndex && focusedArtifactIndex === aIndex;
                                         return (
                                             <ArtifactCard
                                                 key={artifact.id}

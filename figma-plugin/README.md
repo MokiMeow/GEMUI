@@ -1,6 +1,6 @@
-# Flash UI Importer (Figma plugin)
+# GEMUI Importer (Figma plugin)
 
-This is a minimal Figma plugin that imports a JSON export from Flash UI and creates basic Frames/Text nodes.
+This Figma plugin imports a GEMUI JSON handoff and creates basic Frame and Text nodes.
 
 ## Build
 
@@ -14,7 +14,7 @@ This is a minimal Figma plugin that imports a JSON export from Flash UI and crea
 
 ## Usage
 
-1. Focus a completed design in Flash UI, open **More actions**, and choose **Figma JSON**.
+1. Focus a completed design in GEMUI, open **More actions**, and choose **Figma JSON**.
 2. In Figma plugin UI, paste the JSON and click Import.
 
 Notes:

@@ -89,7 +89,7 @@ export const downloadBatchAsZip = async (
     sessionPrompt: string
 ): Promise<void> => {
     const zip = new JSZip();
-    const folderName = sanitizeFilename(sessionPrompt) || 'flash-ui-export';
+    const folderName = sanitizeFilename(sessionPrompt) || 'gemui-export';
     const folder = zip.folder(folderName);
 
     if (!folder) {
