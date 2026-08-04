@@ -2,6 +2,17 @@
 
 ## 2026-08-04
 
+### Mobile viewport and theme feedback
+
+- Sized the application against the dynamic browser viewport so Android and
+  iOS address bars no longer push the composer below the visible screen.
+- Made narrow result grids independently scrollable, kept focused previews
+  clear of the composer in portrait and landscape, and removed cramped credits
+  from short landscape screens.
+- Kept the selected generation theme visible in the composer, marked it in the
+  theme list, and clarified that it applies to the next generation.
+- Preserved accessible contrast while drawers and toast notifications animate.
+
 ### Flash UI resilience and workspace layout
 
 - Renamed the provider-neutral product surface from GEMUI to Flash UI while

@@ -7,7 +7,6 @@
     z-index: 200;
     display: flex;
     justify-content: flex-end;
-    animation: fadeIn 0.2s ease-out;
 }
 
 @keyframes fadeIn {
