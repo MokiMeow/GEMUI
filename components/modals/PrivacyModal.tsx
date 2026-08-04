@@ -26,7 +26,8 @@ export const PrivacyModal: React.FC<PrivacyModalProps> = ({ isOpen, onAccept }) 
             contentClassName="modal-content privacy-modal"
             headerPrefix={<span className="privacy-icon" aria-hidden="true"><ShieldIcon /></span>}
         >
-                <div className="modal-body">
+                <div className="modal-body privacy-body">
+                    <div className="privacy-scroll">
                     <p className="modal-description">
                         Before you start, here's how your data is handled:
                     </p>
@@ -55,6 +56,7 @@ export const PrivacyModal: React.FC<PrivacyModalProps> = ({ isOpen, onAccept }) 
                     <p className="privacy-terms">
                         Each provider's current terms apply. Flash UI links them from the provider-key settings before you connect.
                     </p>
+                    </div>
                     <div className="modal-actions privacy-actions">
                         <button className="modal-btn primary privacy-accept-btn" onClick={onAccept}>
                             Got it, let's go

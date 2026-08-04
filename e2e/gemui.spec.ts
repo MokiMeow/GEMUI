@@ -563,3 +563,38 @@ test('opens a clean share without editor chrome, prompt, or a close control', as
     await expect(page.getByRole('button', { name: 'History' })).toHaveCount(0);
     await expect(page.getByText('Shared project')).toHaveCount(0);
 });
+
+test('publishes the Flash UI favicon set', async ({ page, request }) => {
+    await prepareApp(page);
+    await page.goto('/');
+
+    await expect(page.locator('link[rel="icon"][type="image/svg+xml"]')).toHaveAttribute('href', '/favicon.svg');
+    await expect(page.locator('link[rel="icon"][sizes="32x32"]')).toHaveAttribute('href', '/favicon-32x32.png');
+    await expect(page.locator('link[rel="apple-touch-icon"]')).toHaveAttribute('href', '/apple-touch-icon.png');
+
+    for (const asset of ['/favicon.svg', '/favicon-32x32.png', '/apple-touch-icon.png', '/favicon.ico']) {
+        expect((await request.get(asset)).ok()).toBe(true);
+    }
+});
+
+test('keeps privacy consent usable inside a short phone viewport', async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 568 });
+    await prepareApp(page, { consent: false });
+    await page.goto('/');
+
+    const dialog = page.getByRole('dialog', { name: 'Welcome to Flash UI' });
+    const accept = dialog.getByRole('button', { name: "Got it, let's go" });
+    await expect(dialog).toBeVisible();
+    await expect(accept).toBeVisible();
+
+    const [dialogBox, acceptBox] = await Promise.all([dialog.boundingBox(), accept.boundingBox()]);
+    expect(dialogBox).not.toBeNull();
+    expect(acceptBox).not.toBeNull();
+    expect(dialogBox?.y || 0).toBeGreaterThanOrEqual(8);
+    expect((dialogBox?.y || 0) + (dialogBox?.height || 0)).toBeLessThanOrEqual(560);
+    expect((acceptBox?.y || 0) + (acceptBox?.height || 0)).toBeLessThanOrEqual(552);
+    expect(await dialog.locator('.privacy-scroll').evaluate((element) => element.scrollHeight > element.clientHeight)).toBe(true);
+
+    await accept.click();
+    await expect(dialog).toBeHidden();
+});
