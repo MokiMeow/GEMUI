@@ -1,8 +1,10 @@
 import React from 'react';
+import { getImageModel, IMAGE_MODELS } from '../services/gemini/models';
+import type { ImageModelId, ImageSize } from '../services/gemini/models';
 
-export type ImageGenModel = 'gemini-2.5-flash-image' | 'gemini-3-pro-image-preview';
+export type ImageGenModel = ImageModelId;
 export type ImageGenAspectRatio = '1:1' | '2:3' | '3:2' | '3:4' | '4:3' | '4:5' | '5:4' | '9:16' | '16:9' | '21:9';
-export type ImageGenResolution = '1K' | '2K' | '4K';
+export type ImageGenResolution = ImageSize;
 
 export interface GeneratedImage {
     id: string;
@@ -34,8 +36,6 @@ interface ImageGeneratorPanelProps {
 }
 
 const ASPECT_RATIOS: ImageGenAspectRatio[] = ['1:1', '2:3', '3:2', '3:4', '4:3', '4:5', '5:4', '9:16', '16:9', '21:9'];
-const RESOLUTIONS: ImageGenResolution[] = ['1K', '2K', '4K'];
-
 export const ImageGeneratorPanel: React.FC<ImageGeneratorPanelProps> = ({
     prompt,
     model,
@@ -54,7 +54,7 @@ export const ImageGeneratorPanel: React.FC<ImageGeneratorPanelProps> = ({
     onClear,
     onDismissError,
 }) => {
-    const supportsResolution = model === 'gemini-3-pro-image-preview';
+    const modelConfig = getImageModel(model);
 
     return (
         <div className="image-gen">
@@ -79,8 +79,9 @@ export const ImageGeneratorPanel: React.FC<ImageGeneratorPanelProps> = ({
                                 onChange={(e) => onModelChange(e.target.value as ImageGenModel)}
                                 disabled={isLoading}
                             >
-                                <option value="gemini-2.5-flash-image">Gemini 2.5 Flash Image</option>
-                                <option value="gemini-3-pro-image-preview">Gemini 3 Pro Image Preview</option>
+                                {IMAGE_MODELS.map((option) => (
+                                    <option key={option.id} value={option.id}>{option.label}</option>
+                                ))}
                             </select>
                         </div>
                     </div>
@@ -101,15 +102,14 @@ export const ImageGeneratorPanel: React.FC<ImageGeneratorPanelProps> = ({
                     </div>
                     <div className="image-gen-field">
                         <label className="image-gen-label">Size</label>
-                        <div className="image-gen-select-wrap" data-disabled={(isLoading || !supportsResolution) ? 'true' : 'false'}>
+                        <div className="image-gen-select-wrap" data-disabled={isLoading ? 'true' : 'false'}>
                             <select
                                 className="image-gen-select"
                                 value={resolution}
                                 onChange={(e) => onResolutionChange(e.target.value as ImageGenResolution)}
-                                disabled={isLoading || !supportsResolution}
-                                title={supportsResolution ? undefined : 'Only supported on Gemini 3 Pro Image Preview'}
+                                disabled={isLoading}
                             >
-                                {RESOLUTIONS.map((r) => (
+                                {modelConfig.sizes.map((r) => (
                                     <option key={r} value={r}>{r}</option>
                                 ))}
                             </select>

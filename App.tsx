@@ -196,7 +196,7 @@ export default function App() {
 
     // Image generation (Gemini Image models)
     const [imageGenPrompt, setImageGenPrompt] = useState<string>('');
-    const [imageGenModel, setImageGenModel] = useState<ImageGenModel>('gemini-2.5-flash-image');
+    const [imageGenModel, setImageGenModel] = useState<ImageGenModel>('gemini-3.1-flash-image');
     const [imageGenAspectRatio, setImageGenAspectRatio] = useState<ImageGenAspectRatio>('16:9');
     const [imageGenResolution, setImageGenResolution] = useState<ImageGenResolution>('2K');
     const [generatedImages, setGeneratedImages] = useState<GeneratedImage[]>([]);
@@ -1037,7 +1037,7 @@ ${artifact.html}`;
                 responseModalities: ['TEXT', 'IMAGE'],
                 imageConfig: {
                     aspectRatio: imageGenAspectRatio,
-                    ...(imageGenModel === 'gemini-3-pro-image-preview' ? { imageSize: imageGenResolution } : {}),
+                    imageSize: imageGenResolution,
                 },
             };
 
