@@ -21,6 +21,9 @@ describe('ActionMenu', () => {
             onGenerateVariations={vi.fn()}
             onShowCode={vi.fn()}
             onShowInspect={vi.fn()}
+            onExportFigma={vi.fn()}
+            canExportFigma
+            isExportingFigma={false}
         />);
 
         expect(screen.queryByText(/copy as react/i)).not.toBeInTheDocument();
@@ -29,6 +32,7 @@ describe('ActionMenu', () => {
     });
 
     it('exposes its overflow actions as a labelled menu', () => {
+        const onExportFigma = vi.fn();
         render(<ActionMenu
             isVisualMode={false}
             showStyleChips={false}
@@ -43,10 +47,15 @@ describe('ActionMenu', () => {
             onGenerateVariations={vi.fn()}
             onShowCode={vi.fn()}
             onShowInspect={vi.fn()}
+            onExportFigma={onExportFigma}
+            canExportFigma
+            isExportingFigma={false}
         />);
 
         expect(screen.getByRole('navigation', { name: 'Design actions' })).toBeInTheDocument();
         expect(screen.getByRole('menu')).toBeInTheDocument();
-        expect(screen.getAllByRole('menuitem')).toHaveLength(3);
+        expect(screen.getAllByRole('menuitem')).toHaveLength(4);
+        screen.getByRole('menuitem', { name: 'Figma JSON' }).click();
+        expect(onExportFigma).toHaveBeenCalledOnce();
     });
 });

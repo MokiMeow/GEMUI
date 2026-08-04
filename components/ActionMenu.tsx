@@ -28,6 +28,9 @@ interface ActionMenuProps {
     onGenerateVariations: () => void;
     onShowCode: () => void;
     onShowInspect: () => void;
+    onExportFigma: () => void;
+    canExportFigma: boolean;
+    isExportingFigma: boolean;
 }
 
 export const ActionMenu = ({
@@ -44,6 +47,9 @@ export const ActionMenu = ({
     onGenerateVariations,
     onShowCode,
     onShowInspect,
+    onExportFigma,
+    canExportFigma,
+    isExportingFigma,
 }: ActionMenuProps) => (
     <nav className="action-menu" aria-label="Design actions">
         <button className="action-btn" onClick={onGridView} aria-label="Grid view"><GridIcon /></button>
@@ -57,6 +63,9 @@ export const ActionMenu = ({
                 <button role="menuitem" className="dropdown-item" onClick={onGenerateVariations}><SparklesIcon /> Variations</button>
                 <button role="menuitem" className="dropdown-item" onClick={onShowCode}><CodeIcon /> Source</button>
                 <button role="menuitem" className="dropdown-item" onClick={onShowInspect}><InspectIcon /> Inspect</button>
+                <button role="menuitem" className="dropdown-item" onClick={onExportFigma} disabled={!canExportFigma || isExportingFigma} aria-busy={isExportingFigma}>
+                    <DownloadIcon /> {isExportingFigma ? 'Preparing Figma JSON…' : 'Figma JSON'}
+                </button>
             </div>
         </div>
     </nav>

@@ -13,6 +13,7 @@ import { FALLBACK_DESIGN_DIRECTIONS, type DesignDirection } from './services/gem
 import { buildPreviewDocument } from './services/artifacts/previewPolicy';
 import { normalizeArtifactHtml } from './services/artifacts/validation';
 import { captureArtifactPng } from './services/artifacts/export';
+import { createFigmaExportController, type FigmaExportController } from './services/figma/export';
 import { DEFAULT_VIEWPORT_ID, type PreviewViewportId } from './services/artifacts/viewports';
 import {
     appendImagesWithinBudget,
@@ -41,7 +42,7 @@ import { useToast, useApiKey, useSessionStorage, useErrorModal, useFocusNavigati
 import { generateId } from './utils';
 import { mapWithConcurrency } from './utils/asyncPool';
 import { downloadHtml, downloadTextFile, copyToClipboard, downloadBatchAsZip } from './utils/download';
-import { validateOutgoingMessage, validateIncomingMessage, isValidIframeMessageSource, isValidIframeOrigin, sanitizeSelectionPayload, sanitizeExportTreePayload } from './utils/iframeSecurity';
+import { validateOutgoingMessage, validateIncomingMessage, isValidIframeMessageSource, isValidIframeOrigin, sanitizeSelectionPayload } from './utils/iframeSecurity';
 import { convertToReact, convertToVue, convertToTailwind, convertToShadcn, convertToMUI, convertToChakra, openInCodeSandbox, openInStackBlitz } from './utils/convert';
 import { generateShareUrl, parseSharedDesignFromUrl, clearShareFromUrl, hasShareInUrl } from './utils/share';
 import { downloadTokensAsJson } from './utils/designSystem';
@@ -242,6 +243,9 @@ export default function App() {
     );
     const inputRef = useRef<HTMLInputElement>(null);
     const gridScrollRef = useRef<HTMLDivElement>(null);
+    const figmaExportControllerRef = useRef<FigmaExportController | null>(null);
+    const figmaExportStartedRef = useRef(false);
+    const figmaReadyTimeoutRef = useRef<number | null>(null);
     const focusArtifactByIndex = useCallback((index: number) => setFocusedArtifactIndex(index), []);
 
     // Computed values
@@ -333,6 +337,48 @@ export default function App() {
     // Track ready iframes
     const readyIframesRef = useRef<Set<string>>(new Set());
 
+    const startFigmaTreeRequest = useCallback((artifactId: string) => {
+        if (figmaExportStartedRef.current) return;
+        figmaExportStartedRef.current = true;
+        if (figmaReadyTimeoutRef.current !== null) window.clearTimeout(figmaReadyTimeoutRef.current);
+        const controller = createFigmaExportController({ post: postToFocusedIframe, timeoutMs: 8_000 });
+        figmaExportControllerRef.current = controller;
+        void controller.start(artifactId)
+            .then((nodes) => {
+                downloadTextFile('gemui-figma.json', JSON.stringify({ version: 1, nodes }, null, 2), 'application/json;charset=utf-8');
+                showToast('Downloaded verified Figma JSON');
+            })
+            .catch((error: unknown) => showToast(error instanceof Error ? error.message : 'Figma export failed'))
+            .finally(() => {
+                figmaExportControllerRef.current = null;
+                figmaExportStartedRef.current = false;
+                setPendingFigmaExport(false);
+            });
+    }, [postToFocusedIframe, showToast]);
+
+    const beginFigmaExport = useCallback(() => {
+        if (!focusedArtifact || focusedArtifact.status !== 'complete' || pendingFigmaExport) return;
+        const artifactId = focusedArtifact.id;
+        figmaExportStartedRef.current = false;
+        setPendingFigmaExport(true);
+        setDropdownOpen(false);
+        if (visualEditsEnabled && readyIframesRef.current.has(artifactId)) {
+            window.setTimeout(() => startFigmaTreeRequest(artifactId), 0);
+            return;
+        }
+        readyIframesRef.current.delete(artifactId);
+        figmaReadyTimeoutRef.current = window.setTimeout(() => {
+            if (figmaExportStartedRef.current) return;
+            setPendingFigmaExport(false);
+            showToast('Figma export preview did not become ready. Try again.');
+        }, 8_000);
+    }, [focusedArtifact, pendingFigmaExport, showToast, startFigmaTreeRequest, visualEditsEnabled, setDropdownOpen]);
+
+    useEffect(() => () => {
+        if (figmaReadyTimeoutRef.current !== null) window.clearTimeout(figmaReadyTimeoutRef.current);
+        figmaExportControllerRef.current?.cancel();
+    }, []);
+
     // Visual selection listener (with security validation)
     useEffect(() => {
         const onMessage = (e: MessageEvent) => {
@@ -356,6 +402,7 @@ export default function App() {
             // Handle iframe ready signal
             if (data.type === 'flashui:ready') {
                 readyIframesRef.current.add(data.artifactId);
+                if (pendingFigmaExport && data.artifactId === focusedArtifact?.id) startFigmaTreeRequest(data.artifactId);
                 // Send current X-ray state to newly ready iframe
                 if (visualEditsEnabled && focusedArtifact?.id === data.artifactId) {
                     postToFocusedIframe({ type: 'flashui:set-xray', artifactId: data.artifactId, enabled: visualXrayEnabled });
@@ -373,17 +420,12 @@ export default function App() {
             }
 
             if (data.type === 'flashui:export-tree-result') {
-                if (!pendingFigmaExport || data.artifactId !== focusedArtifact?.id) return;
-                setPendingFigmaExport(false);
-                // Sanitize and limit node count
-                const nodes = sanitizeExportTreePayload(data);
-                downloadTextFile('flashui-figma.json', JSON.stringify({ nodes }, null, 2), 'application/json;charset=utf-8');
-                showToast('Downloaded Figma JSON');
+                figmaExportControllerRef.current?.accept(data);
             }
         };
         window.addEventListener('message', onMessage);
         return () => window.removeEventListener('message', onMessage);
-    }, [pendingFigmaExport, showToast, visualEditsEnabled, focusedArtifact?.id, visualXrayEnabled, postToFocusedIframe]);
+    }, [pendingFigmaExport, visualEditsEnabled, focusedArtifact?.id, visualXrayEnabled, postToFocusedIframe, startFigmaTreeRequest]);
 
     // Send X-ray toggle to iframe
     useEffect(() => {
@@ -1652,6 +1694,9 @@ export default function App() {
                         onGenerateVariations={() => { handleGenerateVariations(); setDropdownOpen(false); }}
                         onShowCode={() => { handleShowCode(); setDropdownOpen(false); }}
                         onShowInspect={() => { handleShowInspect(); setDropdownOpen(false); }}
+                        onExportFigma={beginFigmaExport}
+                        canExportFigma={focusedArtifact?.status === 'complete'}
+                        isExportingFigma={pendingFigmaExport}
                     />
 
                     <StyleChipsPanel

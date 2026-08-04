@@ -15,7 +15,7 @@
     "typecheck": "tsc --noEmit && tsc --project figma-plugin/tsconfig.json --noEmit",
     "test": "vitest run",
     "test:browser": "playwright test",
-    "figma:build": "tsc --project figma-plugin/tsconfig.json",
+    "figma:build": "tsc --pretty false --project figma-plugin/tsconfig.json",
     "figma:check": "npm run figma:build && git diff --exit-code -- figma-plugin/build/code.js",
     "check": "npm run lint && npm run typecheck && npm run test && npm run build"
   },

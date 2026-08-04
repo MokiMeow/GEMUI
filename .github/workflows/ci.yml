@@ -36,5 +36,8 @@ jobs:
       - name: Run quality gate
         run: npm run check
 
+      - name: Verify committed Figma plugin build
+        run: npm run figma:check
+
       - name: Audit dependencies
         run: npm audit --audit-level=moderate

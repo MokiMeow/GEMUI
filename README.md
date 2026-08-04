@@ -30,6 +30,9 @@ unit tests, and the production build.
 
 ## Figma importer
 
-The companion importer lives in `figma-plugin/`. Build it with the repository
-type-check command, then import `figma-plugin/manifest.json` from Figma's plugin
-development menu. See [figma-plugin/README.md](figma-plugin/README.md) for usage.
+The companion importer lives in `figma-plugin/`. Build it with
+`npm run figma:build`, verify the committed bundle with `npm run figma:check`,
+then import `figma-plugin/manifest.json` from Figma's plugin development menu.
+The export is a bounded visual handoff based on the selected viewport; it does
+not recreate Auto Layout or responsive CSS. See
+[figma-plugin/README.md](figma-plugin/README.md) for usage and limitations.

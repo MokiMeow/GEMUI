@@ -155,6 +155,11 @@
     background: rgba(255, 255, 255, 0.12);
 }
 
+.dropdown-item:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+}
+
 .dropdown-item svg {
     width: 15px;
     height: 15px;

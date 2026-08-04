@@ -32,7 +32,7 @@ document.getElementById('b').onclick = () => {
 figma.ui.onmessage = async (msg) => {
     if (msg.type !== 'import')
         return;
-    let payload = null;
+    let payload;
     try {
         payload = JSON.parse(String(msg.text || ''));
     }
