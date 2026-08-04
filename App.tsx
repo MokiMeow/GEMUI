@@ -7,13 +7,20 @@
 import React, { useState, useCallback, useEffect, useRef } from 'react';
 import type { GeneratedImage, ImageGenAspectRatio, ImageGenModel, ImageGenResolution } from './components/ImageGeneratorPanel';
 import { createGeminiClient } from './services/gemini/client';
+import { getImageModel } from './services/gemini/models';
 import { createDesignBriefFromPrompt } from './services/gemini/prompts';
 import { FALLBACK_DESIGN_DIRECTIONS, type DesignDirection } from './services/gemini/schemas';
 import { buildPreviewDocument } from './services/artifacts/previewPolicy';
 import { normalizeArtifactHtml } from './services/artifacts/validation';
+import {
+    appendImagesWithinBudget,
+    normalizeReferenceImage,
+    selectReferencesForModel,
+    toGeminiReferenceManifest,
+} from './services/references/images';
 
 // Types
-import { Artifact, Session } from './types';
+import { Artifact, Session, type ReferenceImage, type ReferenceRole } from './types';
 import { useVariations } from './hooks/useVariations';
 import { VisualSelection } from './visualEditor';
 
@@ -51,6 +58,7 @@ import {
     CreditsFooter,
     VisualSidebar,
     ImageGeneratorPanel,
+    AttachmentTray,
     InputOptionsMenu,
     ApiKeyModal,
     ErrorModal,
@@ -198,13 +206,7 @@ export default function App() {
     });
 
     // Reference images
-    const [referenceImages, setReferenceImages] = useState<Array<{
-        id: string;
-        dataUrl: string;
-        mimeType: string;
-        base64: string;
-        name: string;
-    }>>([]);
+    const [referenceImages, setReferenceImages] = useState<ReferenceImage[]>([]);
 
     // Other state
     const [historyQuery, setHistoryQuery] = useState<string>('');
@@ -421,60 +423,36 @@ export default function App() {
         closeExportDropdown: () => setExportDropdownOpen(false),
     });
 
-    // Compress image for faster API calls
-    const compressImage = (file: File, maxSize = 1024, quality = 0.8): Promise<{ dataUrl: string; base64: string; mimeType: string }> => {
-        return new Promise((resolve, reject) => {
-            const img = new Image();
-            img.onload = () => {
-                const canvas = document.createElement('canvas');
-                let { width, height } = img;
-
-                // Resize if larger than maxSize
-                if (width > maxSize || height > maxSize) {
-                    if (width > height) {
-                        height = Math.round((height * maxSize) / width);
-                        width = maxSize;
-                    } else {
-                        width = Math.round((width * maxSize) / height);
-                        height = maxSize;
-                    }
-                }
-
-                canvas.width = width;
-                canvas.height = height;
-                const ctx = canvas.getContext('2d');
-                if (!ctx) { reject(new Error('Canvas failed')); return; }
-                ctx.drawImage(img, 0, 0, width, height);
-
-                const dataUrl = canvas.toDataURL('image/jpeg', quality);
-                const base64 = dataUrl.split(',')[1] || '';
-                resolve({ dataUrl, base64, mimeType: 'image/jpeg' });
-            };
-            img.onerror = () => reject(new Error('Image load failed'));
-            img.src = URL.createObjectURL(file);
-        });
-    };
-
     // Reference image handlers
-    const onReferenceFile = async (file: File | null) => {
-        if (!file) return;
-        if (!file.type.startsWith('image/')) { showToast('Please select an image'); return; }
-        const maxBytes = 20_000_000;
-        if (file.size > maxBytes) { showToast('Image too large (max 20MB)'); return; }
+    const referenceLimit = getImageModel(imageGenModel).maxReferences;
+    const onReferenceFiles = async (files: File[]) => {
+        if (files.length === 0) return;
+        const available = Math.max(0, referenceLimit - referenceImages.length);
+        const { accepted, rejected } = selectReferencesForModel(files, available);
+        if (rejected.length > 0) showToast(`${rejected.length} reference(s) exceed the ${referenceLimit}-image limit`);
+        if (accepted.length === 0) return;
 
-        try {
-            // Compress image to max 1024px, JPEG quality 0.8 for fast API calls
-            const { dataUrl, base64, mimeType } = await compressImage(file, 1024, 0.85);
-            const item = { id: generateId(), dataUrl, mimeType, base64, name: file.name || 'reference' };
-            setReferenceImages((prev) => [...prev, item].slice(0, 5));
-            showToast('Reference added');
-        } catch {
-            showToast('Failed to process image');
-        }
+        const results = await Promise.allSettled(accepted.map((file) => normalizeReferenceImage(file)));
+        const normalized = results.flatMap((result) => result.status === 'fulfilled' ? [result.value] : []);
+        const failed = results.length - normalized.length;
+        const additions: ReferenceImage[] = normalized.map((image) => ({
+            ...image,
+            id: generateId(),
+            role: 'style',
+        }));
+        setReferenceImages((current) => selectReferencesForModel([...current, ...additions], referenceLimit).accepted);
+        if (failed > 0) showToast(`${failed} image(s) could not be processed`);
+        else showToast(`${additions.length} reference${additions.length === 1 ? '' : 's'} added`);
     };
 
     const removeReference = (id: string) => {
         setReferenceImages((prev) => prev.filter((r) => r.id !== id));
+    };
+
+    const changeReferenceRole = (id: string, role: ReferenceRole) => {
+        setReferenceImages((current) => current.map((reference) => (
+            reference.id === id ? { ...reference, role } : reference
+        )));
     };
 
     // Copy helper
@@ -532,15 +510,7 @@ export default function App() {
                 ? `${selectedTheme.name}: ${selectedTheme.colors.join(', ')}. ${selectedTheme.description}`
                 : undefined;
             const brief = createDesignBriefFromPrompt(trimmedInput, 'laptop', theme);
-            const wantsImageEmbedded = /\b(add|include|put|use|with|show)\s+(this|my|the)?\s*(image|photo|picture|logo|pic|avatar|icon)\b/i.test(trimmedInput)
-                || /\b(my|this)\s*(image|photo|picture|logo|pic|avatar)\b/i.test(trimmedInput);
-            const references = referenceImages.slice(0, 4).map((image, index) => ({
-                name: image.name,
-                role: wantsImageEmbedded ? 'both' as const : 'style' as const,
-                ...(wantsImageEmbedded ? { placeholder: `__GEMUI_REFERENCE_${index + 1}__` } : {}),
-                base64: image.base64,
-                mimeType: image.mimeType,
-            }));
+            const references = toGeminiReferenceManifest(referenceImages);
 
             let directions: DesignDirection[];
             try {
@@ -1002,25 +972,25 @@ export default function App() {
             }
 
             const createdAt = Date.now();
-            setGeneratedImages((prev) => ([
-                ...prev,
-                ...images.map((img) => {
-                    const id = generateId();
-                    return {
-                        id,
-                        dataUrl: `data:${img.mimeType};base64,${img.data}`,
-                        mimeType: img.mimeType,
-                        base64: img.data,
-                        prompt,
-                        model: imageGenModel,
-                        createdAt,
-                    };
-                }),
-            ]));
-            showToast('Image generated');
+            const additions: GeneratedImage[] = images.map((img) => ({
+                id: generateId(),
+                dataUrl: `data:${img.mimeType};base64,${img.data}`,
+                mimeType: img.mimeType,
+                base64: img.data,
+                prompt,
+                model: imageGenModel,
+                createdAt,
+            }));
+            const bounded = appendImagesWithinBudget(generatedImages, additions, {
+                maxCount: 20,
+                maxEncodedBytes: 40 * 1024 * 1024,
+            });
+            setGeneratedImages(bounded.items);
+            showToast(bounded.evicted.length
+                ? `Image generated; removed ${bounded.evicted.length} older image${bounded.evicted.length === 1 ? '' : 's'}`
+                : 'Image generated');
         } catch (e: any) {
-            console.error('Image generation failed', e);
-            const msg = String(e?.message || e || 'Unknown error');
+            const msg = String(e?.message || 'Image generation failed. Please try again.');
             setImageGenError(msg);
         } finally {
             setIsImageLoading(false);
@@ -1028,10 +998,18 @@ export default function App() {
     };
 
     const useGeneratedImageAsReference = (img: Pick<GeneratedImage, 'dataUrl' | 'mimeType' | 'base64'>) => {
-        setReferenceImages((prev) => {
-            const next = [...prev, { id: generateId(), dataUrl: img.dataUrl, mimeType: img.mimeType, base64: img.base64, name: 'generated' }];
-            return next.slice(-5);
-        });
+        if (referenceImages.length >= referenceLimit) {
+            showToast(`Reference limit reached (${referenceLimit})`);
+            return;
+        }
+        setReferenceImages((current) => [...current, {
+            id: generateId(),
+            dataUrl: img.dataUrl,
+            mimeType: img.mimeType,
+            base64: img.base64,
+            name: `generated-reference-${current.length + 1}`,
+            role: 'both',
+        }]);
         showToast('Added as reference');
     };
 
@@ -1631,6 +1609,16 @@ export default function App() {
 
                 {/* Bottom Input Bar */}
                 <div className="bottom-bar">
+                    {focusedArtifactIndex === null && (
+                        <AttachmentTray
+                            references={referenceImages}
+                            maximum={referenceLimit}
+                            disabled={isLoading}
+                            onPreview={(reference) => setPreviewImage({ dataUrl: reference.dataUrl, name: reference.name })}
+                            onRemove={removeReference}
+                            onRoleChange={changeReferenceRole}
+                        />
+                    )}
                     <div className={`input-container ${isLoading ? 'loading' : ''}`}>
                         {focusedArtifactIndex !== null && (
                             <button
@@ -1644,30 +1632,17 @@ export default function App() {
 
                         {focusedArtifactIndex === null && (
                             <>
-                                {referenceImages.length > 0 && (
-                                    <div className="ref-images">
-                                        {referenceImages.map((img) => (
-                                            <div key={img.id} className="ref-thumb" onClick={() => setPreviewImage({ dataUrl: img.dataUrl, name: img.name })}>
-                                                <img src={img.dataUrl} alt={img.name} />
-                                                <button className="ref-thumb-remove" onClick={(e) => { e.stopPropagation(); removeReference(img.id); }}>×</button>
-                                            </div>
-                                        ))}
-                                    </div>
-                                )}
-
-                                <label className="attach-btn" title="Attach reference">
+                                <label className="attach-btn" title={referenceImages.length >= referenceLimit ? 'Reference limit reached' : 'Attach references'}>
                                     <input
                                         type="file"
-                                        accept="image/*"
+                                        accept="image/png,image/webp,image/jpeg"
                                         multiple
                                         onChange={(e) => {
                                             const files = e.target.files;
-                                            if (files) {
-                                                Array.from(files).forEach((f: File) => onReferenceFile(f));
-                                            }
+                                            if (files) void onReferenceFiles(Array.from(files));
                                             e.target.value = '';
                                         }}
-                                        disabled={isLoading}
+                                        disabled={isLoading || referenceImages.length >= referenceLimit}
                                     />
                                     <PlusIcon />
                                 </label>

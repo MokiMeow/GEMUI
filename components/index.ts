@@ -19,6 +19,7 @@ export { VisualSidebar } from './VisualSidebar';
 export { default as ImageGeneratorPanel } from './ImageGeneratorPanel';
 export { PromptHistory } from './PromptHistory';
 export { InputOptionsMenu } from './InputOptionsMenu';
+export { AttachmentTray } from './AttachmentTray';
 
 // Modals
 export { ApiKeyModal, ErrorModal, KeyboardShortcutsModal, PrivacyModal } from './modals';

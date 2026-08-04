@@ -23,3 +23,16 @@ export interface Session {
 export interface ComponentVariation { name: string; html: string; }
 export interface VariationSuggestion { name: string; description: string; }
 export interface LayoutOption { name: string; css: string; previewHtml: string; }
+
+export type ReferenceRole = 'include' | 'style' | 'both';
+
+export interface ReferenceImage {
+  id: string;
+  name: string;
+  dataUrl: string;
+  base64: string;
+  mimeType: string;
+  role: ReferenceRole;
+  width?: number;
+  height?: number;
+}

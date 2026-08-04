@@ -147,9 +147,17 @@
         height: 32px;
     }
 
-    .ref-thumb {
-        width: 32px;
-        height: 32px;
+    .attachment-tray {
+        margin-inline: 0;
+    }
+
+    .attachment-item {
+        grid-template-columns: 38px minmax(82px, 118px) 24px;
+    }
+
+    .attachment-preview {
+        width: 38px;
+        height: 38px;
     }
 
     /* Hide tab hint on mobile */
