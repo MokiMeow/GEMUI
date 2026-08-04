@@ -129,6 +129,64 @@ test('generates three safe directions and exports the selected viewport faithful
     expect(accessibility.violations.filter((violation) => violation.impact === 'serious' || violation.impact === 'critical')).toEqual([]);
 });
 
+test('keeps every generated direction reachable on a narrow phone', async ({ page }) => {
+    const generationRequests: string[] = [];
+    page.on('request', (request) => {
+        if (request.url().includes('/openai/chat/completions')) generationRequests.push(request.postData() || '');
+    });
+    await page.setViewportSize({ width: 320, height: 568 });
+    await prepareApp(page);
+    await page.goto('/');
+
+    const [landingComposer, credits] = await Promise.all([
+        page.locator('.bottom-bar').boundingBox(),
+        page.locator('.credits-footer').boundingBox(),
+    ]);
+    expect(landingComposer).not.toBeNull();
+    expect(credits).not.toBeNull();
+    expect((credits?.y || 0) + (credits?.height || 0)).toBeLessThanOrEqual((landingComposer?.y || 0) - 8);
+
+    await page.getByRole('button', { name: 'Prompt and theme options' }).click();
+    await page.getByRole('button', { name: 'Theme', exact: true }).click();
+    await page.getByRole('button', { name: 'Forest' }).click();
+    await expect(page.getByRole('button', { name: 'Prompt and theme options. Selected theme: Forest' })).toBeVisible();
+
+    await page.getByRole('textbox', { name: 'Describe the interface to generate' }).fill('A responsive project workspace');
+    await page.getByRole('button', { name: 'Send prompt' }).click();
+
+    const grid = page.locator('.artifact-grid');
+    await expect(page.locator('.artifact-card')).toHaveCount(3);
+    const geometry = await grid.evaluate((element) => ({
+        top: element.getBoundingClientRect().top,
+        bottom: element.getBoundingClientRect().bottom,
+        clientHeight: element.clientHeight,
+        scrollHeight: element.scrollHeight,
+    }));
+    expect(geometry.top).toBeGreaterThanOrEqual(0);
+    expect(geometry.bottom).toBeLessThanOrEqual(568);
+    expect(geometry.scrollHeight).toBeGreaterThan(geometry.clientHeight);
+
+    const firstDirection = page.getByRole('button', { name: 'Open Editorial narrative design' });
+    await firstDirection.scrollIntoViewIfNeeded();
+    await expect(firstDirection).toBeVisible();
+    await firstDirection.click();
+    await expect(page.locator('.artifact-card.focused')).toBeVisible();
+    expect(generationRequests.some((body) => body.includes('Forest') && body.includes('#22c55e'))).toBe(true);
+
+    await page.setViewportSize({ width: 844, height: 390 });
+    const [focusedPreview, actions, composer] = await Promise.all([
+        page.locator('.artifact-card.focused').boundingBox(),
+        page.getByRole('navigation', { name: 'Design actions' }).boundingBox(),
+        page.locator('.bottom-bar').boundingBox(),
+    ]);
+    expect(focusedPreview).not.toBeNull();
+    expect(actions).not.toBeNull();
+    expect(composer).not.toBeNull();
+    await expect(page.locator('.credits-footer')).toBeHidden();
+    expect(focusedPreview?.y || 0).toBeGreaterThanOrEqual((actions?.y || 0) + (actions?.height || 0));
+    expect((focusedPreview?.y || 0) + (focusedPreview?.height || 0)).toBeLessThanOrEqual((composer?.y || 0) - 8);
+});
+
 test('hydrates local projects before importing a v2 share and keeps dialogs keyboard-safe', async ({ page }) => {
     const persisted = {
         sessions: [{

@@ -564,6 +564,14 @@
     color: var(--text-primary);
 }
 
+.input-options-btn.has-theme {
+    color: var(--text-primary);
+}
+
+.selected-theme-icon {
+    display: inline-flex;
+}
+
 .input-options-btn:disabled {
     opacity: 0.5;
     cursor: not-allowed;
@@ -644,6 +652,14 @@
     padding: 6px;
 }
 
+.input-options-selection-note {
+    margin: 0;
+    padding: 10px 12px 4px;
+    color: var(--text-tertiary);
+    font-size: 10px;
+    line-height: 1.4;
+}
+
 .input-options-item {
     display: flex;
     align-items: center;
@@ -695,6 +711,19 @@
 .theme-option-colors {
     display: flex;
     gap: 4px;
+}
+
+.theme-option-meta {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+}
+
+.theme-option-check {
+    width: 12px;
+    color: var(--text-primary);
+    font-size: 11px;
+    text-align: center;
 }
 
 .theme-option-colors .theme-color-dot {

@@ -55,6 +55,7 @@ export const InputOptionsMenu: React.FC<InputOptionsMenuProps> = ({
     const [isOpen, setIsOpen] = useState(false);
     const [activeTab, setActiveTab] = useState<'history' | 'theme'>('history');
     const dropdownRef = useRef<HTMLDivElement>(null);
+    const hasSelectedTheme = selectedTheme.id !== 'default';
 
     // Get unique prompts, most recent first
     const uniquePrompts = [...new Set(prompts)].slice(0, 10);
@@ -75,16 +76,22 @@ export const InputOptionsMenu: React.FC<InputOptionsMenuProps> = ({
     return (
         <div className="input-options-menu" ref={dropdownRef}>
             <button
-                className={`input-options-btn ${isOpen ? 'active' : ''}`}
+                className={`input-options-btn ${isOpen ? 'active' : ''} ${hasSelectedTheme ? 'has-theme' : ''}`}
                 onClick={() => setIsOpen(!isOpen)}
                 disabled={disabled}
-                title="Options"
-                aria-label="Prompt and theme options"
+                title={hasSelectedTheme ? `${selectedTheme.name} theme for the next generation` : 'Prompt and theme options'}
+                aria-label={hasSelectedTheme
+                    ? `Prompt and theme options. Selected theme: ${selectedTheme.name}`
+                    : 'Prompt and theme options'}
                 aria-expanded={isOpen}
                 aria-haspopup="dialog"
             >
-                <SlidersIcon />
-                <span>Options</span>
+                {hasSelectedTheme ? (
+                    <span className="selected-theme-icon" style={{ color: selectedTheme.colors[0] }}>
+                        <PaletteIcon />
+                    </span>
+                ) : <SlidersIcon />}
+                <span>{hasSelectedTheme ? selectedTheme.name : 'Options'}</span>
             </button>
             {isOpen && (
                 <div className="input-options-dropdown" role="dialog" aria-label="Prompt and theme options">
@@ -128,26 +135,33 @@ export const InputOptionsMenu: React.FC<InputOptionsMenuProps> = ({
 
                     {activeTab === 'theme' && (
                         <div className="input-options-content">
+                            <p className="input-options-selection-note">Used for your next generation</p>
                             <div className="input-options-list">
                                 {THEME_PRESETS.map((theme) => (
                                     <button
                                         key={theme.id}
                                         className={`input-options-item theme-option ${selectedTheme.id === theme.id ? 'active' : ''}`}
+                                        aria-pressed={selectedTheme.id === theme.id}
                                         onClick={() => {
                                             onSelectTheme(theme);
                                             setIsOpen(false);
                                         }}
                                     >
                                         <span className="theme-option-name">{theme.name}</span>
-                                        <div className="theme-option-colors">
-                                            {theme.colors.slice(0, 3).map((color, i) => (
-                                                <span
-                                                    key={i}
-                                                    className="theme-color-dot"
-                                                    style={{ backgroundColor: color }}
-                                                />
-                                            ))}
-                                        </div>
+                                        <span className="theme-option-meta">
+                                            <span className="theme-option-colors" aria-hidden="true">
+                                                {theme.colors.slice(0, 3).map((color, i) => (
+                                                    <span
+                                                        key={i}
+                                                        className="theme-color-dot"
+                                                        style={{ backgroundColor: color }}
+                                                    />
+                                                ))}
+                                            </span>
+                                            <span className="theme-option-check" aria-hidden="true">
+                                                {selectedTheme.id === theme.id ? '✓' : ''}
+                                            </span>
+                                        </span>
                                     </button>
                                 ))}
                             </div>
