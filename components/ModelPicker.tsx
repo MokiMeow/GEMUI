@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import {
     PROVIDERS,
+    MODEL_CATALOG_UPDATED_AT,
     formatModelPrice,
     getTextModel,
     modelsByProvider,
@@ -9,6 +10,9 @@ import {
     type TextModel,
     type TextModelId,
 } from '../services/ai/models';
+
+const catalogDate = new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric' })
+    .format(new Date(`${MODEL_CATALOG_UPDATED_AT}T12:00:00Z`));
 
 const ChevronIcon = ({ open }: { open: boolean }) => (
     <svg className={open ? 'open' : ''} width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true">
@@ -109,7 +113,7 @@ export const ModelPicker = ({
                             <strong>Choose model</strong>
                             <span>Keys stay in this browser and requests go directly to the provider.</span>
                         </div>
-                        <span className="model-catalog-date">Prices checked Aug 4</span>
+                        <span className="model-catalog-date">Prices checked {catalogDate}</span>
                     </div>
 
                     <section className="model-picker-section" aria-labelledby="recommended-models-title">
@@ -138,7 +142,11 @@ export const ModelPicker = ({
                                 <section key={provider.id} className="model-provider-group" aria-labelledby={`provider-${provider.id}`}>
                                     <div className="model-provider-heading">
                                         <h3 id={`provider-${provider.id}`}>{provider.label}</h3>
-                                        <span>{connectedProviders.has(provider.id) ? 'Connected' : 'Key required'}</span>
+                                        <span>
+                                            {connectedProviders.has(provider.id) ? 'Connected' : 'Key required'}
+                                            {' · '}
+                                            <a href={provider.pricingUrl} target="_blank" rel="noreferrer">Pricing</a>
+                                        </span>
                                     </div>
                                     {modelsByProvider(provider.id).map((model) => (
                                         <ModelOption

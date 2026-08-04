@@ -1,4 +1,5 @@
 import type { OpenAIImageQuality, OpenAIImageSize } from './models';
+import { createRequestDeadline } from '../requests/deadline';
 
 type Fetcher = typeof fetch;
 
@@ -39,10 +40,15 @@ export const generateOpenAIImage = async (
     input: GenerateOpenAIImageInput,
     signal: AbortSignal,
     fetcher: Fetcher = fetch,
+    totalRequestTimeoutMs = 180_000,
 ): Promise<OpenAIImageResult[]> => {
-    const response = await fetcher('https://api.openai.com/v1/images/generations', {
+    const deadline = createRequestDeadline(signal, totalRequestTimeoutMs, () => new Error(
+        'GPT Image 2 did not finish within the allowed time. Try again or choose another image model.',
+    ));
+    try {
+    const response = await deadline.race(fetcher('https://api.openai.com/v1/images/generations', {
         method: 'POST',
-        signal,
+        signal: deadline.signal,
         headers: {
             Authorization: `Bearer ${apiKey}`,
             'Content-Type': 'application/json',
@@ -54,15 +60,18 @@ export const generateOpenAIImage = async (
             quality: input.quality,
             output_format: 'png',
         }),
-    });
+    }));
 
     if (!response.ok) {
-        const error = await readError(response);
+        const error = await deadline.race(readError(response));
         throw new Error(errorMessage(response.status, error.code, error.message));
     }
 
-    const body = await response.json() as { data?: Array<{ b64_json?: unknown }> };
+    const body = await deadline.race(response.json()) as { data?: Array<{ b64_json?: unknown }> };
     return (body.data || [])
         .filter((item): item is { b64_json: string } => typeof item.b64_json === 'string' && item.b64_json.length > 0)
         .map((item) => ({ base64: item.b64_json, mimeType: 'image/png' as const }));
+    } finally {
+        deadline.cleanup();
+    }
 };

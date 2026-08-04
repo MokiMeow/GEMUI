@@ -143,6 +143,86 @@
     margin-bottom: 16px;
 }
 
+.project-memory-panel {
+    display: grid;
+    gap: 18px;
+}
+
+.project-memory-intro,
+.project-memory-limit {
+    color: var(--text-secondary);
+    font-size: 13px;
+    line-height: 1.55;
+}
+
+.project-memory-limit {
+    color: var(--text-muted);
+    font-size: 11px;
+}
+
+.project-memory-empty {
+    padding: 20px;
+    border: 1px solid var(--border-subtle);
+    border-radius: 12px;
+    color: var(--text-muted);
+    font-size: 13px;
+    line-height: 1.5;
+    text-align: center;
+}
+
+.project-memory-list {
+    display: grid;
+    gap: 8px;
+    list-style: none;
+}
+
+.project-memory-list li {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 32px;
+    align-items: center;
+    gap: 10px;
+    min-height: 48px;
+    padding: 8px 8px 8px 12px;
+    border: 1px solid var(--border-subtle);
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.025);
+}
+
+.project-memory-list li span {
+    overflow-wrap: anywhere;
+    color: var(--text-primary);
+    font-size: 13px;
+    line-height: 1.45;
+}
+
+.project-memory-list li button {
+    width: 32px;
+    height: 32px;
+    border-radius: 8px;
+    color: var(--text-muted);
+    font-size: 18px;
+}
+
+.project-memory-list li button:hover {
+    background: rgba(239, 100, 100, 0.1);
+    color: #f58b8b;
+}
+
+.project-memory-clear {
+    justify-self: start;
+    min-height: 38px;
+    padding: 0 13px;
+    border: 1px solid rgba(239, 100, 100, 0.25);
+    border-radius: 9px;
+    color: #f58b8b;
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.project-memory-clear:hover {
+    background: rgba(239, 100, 100, 0.08);
+}
+
 /* History List */
 .history-list {
     display: flex;

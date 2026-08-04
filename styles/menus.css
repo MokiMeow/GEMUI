@@ -536,7 +536,7 @@
 
 /* === Input Options Menu (Combined History + Theme) === */
 .input-options-menu {
-    position: relative;
+    position: static;
 }
 
 .input-options-btn {
@@ -580,7 +580,7 @@
 .input-options-dropdown {
     position: absolute;
     bottom: calc(100% + 12px);
-    left: 0;
+    left: 24px;
     width: 300px;
     background: #19191c;
     border: 1px solid #35353a;

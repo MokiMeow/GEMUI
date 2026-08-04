@@ -1,6 +1,7 @@
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
 import type { Artifact, Session } from '../../types';
 import { MAX_SAVED_SESSIONS, STORAGE_KEY } from '../../constants/index';
+import { sanitizeProjectMemory } from '../memory/projectMemory';
 
 export interface PersistedArtifactState {
     sessions: Session[];
@@ -42,6 +43,7 @@ const sanitizeSession = (session: Session): Session => ({
     timestamp: Number(session.timestamp) || 0,
     artifacts: Array.isArray(session.artifacts) ? session.artifacts.map(sanitizeArtifact) : [],
     ...(Array.isArray(session.favoriteArtifactIds) ? { favoriteArtifactIds: session.favoriteArtifactIds.map(String) } : {}),
+    memory: sanitizeProjectMemory(session.memory),
 });
 
 const boundedSessions = (sessions: Session[]): Session[] => {

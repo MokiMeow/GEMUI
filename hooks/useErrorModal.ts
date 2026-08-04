@@ -36,17 +36,19 @@ export const useErrorModal = () => {
      */
     const handleApiError = useCallback((error: any) => {
         const errorStr = error?.message || error?.toString() || 'Unknown error';
+        const errorCode = String(error?.code || '');
 
         // Rate limit error (429)
-        if (errorStr.includes('429') || errorStr.includes('quota') || errorStr.includes('RESOURCE_EXHAUSTED')) {
+        if (errorCode === '429' || errorStr.includes('429') || errorStr.includes('quota') || errorStr.includes('RESOURCE_EXHAUSTED')) {
             const retryMatch = errorStr.match(/retry in (\d+)/i) || errorStr.match(/retryDelay.*?(\d+)/i);
-            const retrySeconds = retryMatch ? parseInt(retryMatch[1]) : 60;
 
             showError({
-                title: 'Rate Limit Reached',
-                message: 'The Gemini API rate limit has been exceeded. Free tier allows approximately 15-20 requests per minute.',
-                suggestion: 'Wait for the countdown to complete, then try again. For higher limits, upgrade to a paid plan at aistudio.google.com.',
-                retryIn: retrySeconds,
+                title: 'Provider Limit Reached',
+                message: errorStr.slice(0, 300),
+                suggestion: retryMatch
+                    ? 'Retry after the provider-supplied wait time, or choose another connected model.'
+                    : 'Check the provider console for request, token, daily, tier, or spend limits. Then retry or choose another connected model.',
+                ...(retryMatch ? { retryIn: parseInt(retryMatch[1]) } : {}),
             });
             return;
         }
@@ -82,11 +84,11 @@ export const useErrorModal = () => {
         }
 
         // Timeout
-        if (errorStr.includes('timeout') || errorStr.includes('Timeout') || errorStr.includes('DEADLINE_EXCEEDED')) {
+        if (errorCode === 'TOTAL_TIMEOUT' || errorCode === 'REQUEST_TIMEOUT' || errorCode === 'STREAM_TIMEOUT' || errorStr.includes('timeout') || errorStr.includes('Timeout') || errorStr.includes('DEADLINE_EXCEEDED') || errorStr.includes('did not finish within')) {
             showError({
-                title: 'Request Timeout',
-                message: 'The API request took too long to respond. The server may be under heavy load.',
-                suggestion: 'Try again with a simpler prompt, or wait a moment and retry.',
+                title: 'Generation Stopped',
+                message: errorStr.slice(0, 300),
+                suggestion: 'The unfinished request was stopped. Retry the direction, simplify the prompt, or choose another connected model.',
             });
             return;
         }

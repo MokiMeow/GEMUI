@@ -132,6 +132,7 @@ export const buildVariationRequest = (input: {
   references: ReferenceManifestItem[];
   currentHtml: string;
   instruction: string;
+  memory?: string[];
 }): PromptRequest => ({
   systemInstruction: FLASH_UI_SYSTEM_INSTRUCTION,
   prompt: `${briefBlock(input.brief)}
@@ -144,9 +145,13 @@ ${JSON.stringify(input.direction, null, 2)}
 ## Current complete artifact
 ${input.currentHtml}
 
+## Project memory
+${list(input.memory || [])}
+
 ## Task
 Update the current artifact to: ${input.instruction}
-Unless the instruction explicitly requests structural change, preserve content and functional behavior. Keep the complete-document, responsive, accessibility, reference, and reduced-motion contracts. Return raw HTML only.`,
+Treat project memory as prior user decisions for this artifact. The newest instruction wins if it conflicts with an older memory entry.
+Unless the instruction explicitly requests structural change, preserve content and functional behavior. Preserve the visual identity too. Keep the complete-document, responsive, accessibility, reference, and reduced-motion contracts. Return raw HTML only.`,
 });
 
 export const buildVisualEditRequest = (input: {

@@ -125,6 +125,7 @@ export const useVariations = ({
                 references: [],
                 currentHtml: artifact.html,
                 instruction: `Apply the ${suggestion.name} direction: ${suggestion.description}`,
+                memory: (currentSession.memory || []).map((entry) => entry.text),
             }, controller.signal);
 
             if (html && !controller.signal.aborted) {

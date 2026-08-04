@@ -2,6 +2,7 @@ export type ProviderId = 'google' | 'openai' | 'anthropic' | 'deepseek' | 'kimi'
 export type ModelIntent = 'fast' | 'balanced' | 'quality';
 
 export type TextModelId =
+    | 'gemini-3.5-flash-lite'
     | 'gemini-3.6-flash'
     | 'gemini-3.1-pro-preview'
     | 'gpt-5.6-luna'
@@ -22,6 +23,7 @@ export interface ProviderConfig {
     keyPlaceholder: string;
     consoleUrl: string;
     termsUrl: string;
+    pricingUrl: string;
     validationUrl: string;
 }
 
@@ -53,6 +55,7 @@ export const PROVIDERS: readonly ProviderConfig[] = Object.freeze([
         keyPlaceholder: 'Enter your Gemini API key',
         consoleUrl: 'https://aistudio.google.com/apikey',
         termsUrl: 'https://ai.google.dev/gemini-api/terms',
+        pricingUrl: 'https://ai.google.dev/gemini-api/docs/pricing',
         validationUrl: 'https://generativelanguage.googleapis.com/v1beta/models',
     }),
     Object.freeze({
@@ -62,6 +65,7 @@ export const PROVIDERS: readonly ProviderConfig[] = Object.freeze([
         keyPlaceholder: 'Enter your OpenAI API key',
         consoleUrl: 'https://platform.openai.com/api-keys',
         termsUrl: 'https://openai.com/policies/services-agreement/',
+        pricingUrl: 'https://developers.openai.com/api/docs/pricing',
         validationUrl: 'https://api.openai.com/v1/models',
     }),
     Object.freeze({
@@ -71,6 +75,7 @@ export const PROVIDERS: readonly ProviderConfig[] = Object.freeze([
         keyPlaceholder: 'Enter your Claude API key',
         consoleUrl: 'https://console.anthropic.com/settings/keys',
         termsUrl: 'https://www.anthropic.com/legal/commercial-terms',
+        pricingUrl: 'https://platform.claude.com/docs/en/about-claude/pricing',
         validationUrl: 'https://api.anthropic.com/v1/models',
     }),
     Object.freeze({
@@ -80,6 +85,7 @@ export const PROVIDERS: readonly ProviderConfig[] = Object.freeze([
         keyPlaceholder: 'Enter your DeepSeek API key',
         consoleUrl: 'https://platform.deepseek.com/api_keys',
         termsUrl: 'https://cdn.deepseek.com/policies/en-US/deepseek-open-platform-terms-of-use.html',
+        pricingUrl: 'https://api-docs.deepseek.com/quick_start/pricing',
         validationUrl: 'https://api.deepseek.com/models',
     }),
     Object.freeze({
@@ -89,16 +95,18 @@ export const PROVIDERS: readonly ProviderConfig[] = Object.freeze([
         keyPlaceholder: 'Enter your Kimi API key',
         consoleUrl: 'https://platform.kimi.ai/console/api-keys',
         termsUrl: 'https://platform.kimi.ai/docs/agreement/modeluse',
+        pricingUrl: 'https://platform.kimi.ai/docs/pricing/chat',
         validationUrl: 'https://api.moonshot.ai/v1/models',
     }),
 ]);
 
 export const TEXT_MODELS: readonly TextModel[] = Object.freeze([
-    Object.freeze({ id: 'gemini-3.6-flash' as const, provider: 'google' as const, label: 'Gemini 3.6 Flash', shortLabel: 'Gemini 3.6', intent: 'balanced' as const, description: 'Fast, production-ready UI generation with strong multimodal reasoning.', inputUsdPerMillion: 1.5, outputUsdPerMillion: 7.5, contextTokens: 1_000_000, supportsVision: true, stability: 'stable' as const, recommended: true }),
-    Object.freeze({ id: 'gemini-3.1-pro-preview' as const, provider: 'google' as const, label: 'Gemini 3.1 Pro', shortLabel: 'Gemini Pro', intent: 'quality' as const, description: 'Google\'s deeper option for complex layouts and high-detail design systems.', inputUsdPerMillion: 2, outputUsdPerMillion: 12, contextTokens: 1_000_000, supportsVision: true, stability: 'preview' as const, priceNote: 'Standard price for prompts up to 200K tokens.' }),
-    Object.freeze({ id: 'gpt-5.6-luna' as const, provider: 'openai' as const, label: 'GPT-5.6 Luna', shortLabel: 'GPT Luna', intent: 'fast' as const, description: 'OpenAI\'s lowest-cost current model for quick, high-volume interface work.', inputUsdPerMillion: 1, outputUsdPerMillion: 6, contextTokens: 1_050_000, supportsVision: true, stability: 'stable' as const, recommended: true }),
-    Object.freeze({ id: 'gpt-5.6-terra' as const, provider: 'openai' as const, label: 'GPT-5.6 Terra', shortLabel: 'GPT Terra', intent: 'balanced' as const, description: 'Balanced design judgment, coding strength, and cost.', inputUsdPerMillion: 2.5, outputUsdPerMillion: 15, contextTokens: 1_050_000, supportsVision: true, stability: 'stable' as const }),
-    Object.freeze({ id: 'gpt-5.6-sol' as const, provider: 'openai' as const, label: 'GPT-5.6 Sol', shortLabel: 'GPT Sol', intent: 'quality' as const, description: 'OpenAI\'s flagship for demanding professional design and code.', inputUsdPerMillion: 5, outputUsdPerMillion: 30, contextTokens: 1_050_000, supportsVision: true, stability: 'stable' as const }),
+    Object.freeze({ id: 'gemini-3.5-flash-lite' as const, provider: 'google' as const, label: 'Gemini 3.5 Flash-Lite', shortLabel: 'Gemini Lite', intent: 'fast' as const, description: 'Google\'s lowest-cost current model for quick design exploration.', inputUsdPerMillion: 0.3, outputUsdPerMillion: 2.5, contextTokens: 1_000_000, supportsVision: true, stability: 'stable' as const, priceNote: 'Free API tier available. Limits apply per Google Cloud project.' }),
+    Object.freeze({ id: 'gemini-3.6-flash' as const, provider: 'google' as const, label: 'Gemini 3.6 Flash', shortLabel: 'Gemini 3.6', intent: 'balanced' as const, description: 'Fast, production-ready UI generation with strong multimodal reasoning.', inputUsdPerMillion: 1.5, outputUsdPerMillion: 7.5, contextTokens: 1_000_000, supportsVision: true, stability: 'stable' as const, priceNote: 'Free API tier available. Limits apply per Google Cloud project.', recommended: true }),
+    Object.freeze({ id: 'gemini-3.1-pro-preview' as const, provider: 'google' as const, label: 'Gemini 3.1 Pro', shortLabel: 'Gemini Pro', intent: 'quality' as const, description: 'Google\'s deeper option for complex layouts and high-detail design systems.', inputUsdPerMillion: 2, outputUsdPerMillion: 12, contextTokens: 1_000_000, supportsVision: true, stability: 'preview' as const, priceNote: 'Paid API project required. Price shown is for prompts up to 200K tokens.' }),
+    Object.freeze({ id: 'gpt-5.6-luna' as const, provider: 'openai' as const, label: 'GPT-5.6 Luna', shortLabel: 'GPT Luna', intent: 'fast' as const, description: 'OpenAI\'s lowest-cost current model for quick, high-volume interface work.', cachedInputUsdPerMillion: 0.02, inputUsdPerMillion: 0.2, outputUsdPerMillion: 1.2, contextTokens: 1_050_000, supportsVision: true, stability: 'stable' as const, priceNote: 'Standard price through 272K input tokens; higher long-context rates apply.', recommended: true }),
+    Object.freeze({ id: 'gpt-5.6-terra' as const, provider: 'openai' as const, label: 'GPT-5.6 Terra', shortLabel: 'GPT Terra', intent: 'balanced' as const, description: 'Balanced design judgment, coding strength, and cost.', cachedInputUsdPerMillion: 0.2, inputUsdPerMillion: 2, outputUsdPerMillion: 12, contextTokens: 1_050_000, supportsVision: true, stability: 'stable' as const, priceNote: 'Standard price through 272K input tokens; higher long-context rates apply.' }),
+    Object.freeze({ id: 'gpt-5.6-sol' as const, provider: 'openai' as const, label: 'GPT-5.6 Sol', shortLabel: 'GPT Sol', intent: 'quality' as const, description: 'OpenAI\'s flagship for demanding professional design and code.', cachedInputUsdPerMillion: 0.5, inputUsdPerMillion: 5, outputUsdPerMillion: 30, contextTokens: 1_050_000, supportsVision: true, stability: 'stable' as const, priceNote: 'Standard price through 272K input tokens; higher long-context rates apply.' }),
     Object.freeze({ id: 'claude-haiku-4-5-20251001' as const, provider: 'anthropic' as const, label: 'Claude Haiku 4.5', shortLabel: 'Haiku 4.5', intent: 'fast' as const, description: 'Anthropic\'s fastest economical option with strong instruction following.', inputUsdPerMillion: 1, outputUsdPerMillion: 5, contextTokens: 200_000, supportsVision: true, stability: 'stable' as const }),
     Object.freeze({ id: 'claude-sonnet-5' as const, provider: 'anthropic' as const, label: 'Claude Sonnet 5', shortLabel: 'Sonnet 5', intent: 'balanced' as const, description: 'Strong frontend generation with a practical speed and quality balance.', inputUsdPerMillion: 2, outputUsdPerMillion: 10, contextTokens: 1_000_000, supportsVision: true, stability: 'stable' as const, priceNote: 'Introductory price through August 31, 2026; then $3 input and $15 output.' }),
     Object.freeze({ id: 'claude-opus-5' as const, provider: 'anthropic' as const, label: 'Claude Opus 5', shortLabel: 'Opus 5', intent: 'quality' as const, description: 'Anthropic\'s complex coding and enterprise work model.', inputUsdPerMillion: 5, outputUsdPerMillion: 25, contextTokens: 1_000_000, supportsVision: true, stability: 'stable' as const }),

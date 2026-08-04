@@ -141,6 +141,11 @@
         border-radius: 16px;
     }
 
+    .input-field,
+    .input-field-wrap {
+        max-height: 104px;
+    }
+
     .composer-toolbar {
         align-items: flex-start;
     }
@@ -314,7 +319,7 @@
     .stage-container.mode-focus .artifact-card.focused {
         position: fixed;
         top: calc(112px + var(--safe-top));
-        bottom: calc(152px + var(--safe-bottom));
+        bottom: calc(176px + var(--safe-bottom));
         left: 8px;
         right: 8px;
         width: auto;
@@ -339,12 +344,17 @@
     /* Action menu position in focus mode - mobile */
     .stage-container.mode-focus .action-menu {
         position: fixed;
-        top: calc(60px + var(--safe-top));
+        top: calc(12px + var(--safe-top));
         right: calc(12px + var(--safe-right));
         opacity: 1;
         transform: translateY(0);
         pointer-events: auto;
         z-index: 130;
+    }
+
+    .stage-container.mode-focus.with-sidebar .action-menu {
+        opacity: 0;
+        pointer-events: none;
     }
 
     /* Visual sidebar - full screen overlay on mobile */
@@ -356,20 +366,6 @@
         width: 100%;
         max-width: 100%;
         z-index: 200;
-    }
-
-    /* Unfocus button - tap to go back */
-    .artifact-card.focused::before {
-        content: '';
-        position: absolute;
-        top: 8px;
-        left: 8px;
-        width: 36px;
-        height: 36px;
-        background: rgba(0, 0, 0, 0.6);
-        border-radius: 50%;
-        z-index: 10;
-        pointer-events: none;
     }
 
     /* Artifact grid - safe area padding */

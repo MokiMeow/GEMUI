@@ -62,6 +62,7 @@ import { convertToReact, convertToVue, convertToTailwind, convertToShadcn, conve
 import { generateShareUrl, parseSharedDesignFromUrl, clearShareFromUrl, hasShareInUrl, type SharedDesign, type ShareMode } from './utils/share';
 import { downloadTokensAsJson } from './utils/designSystem';
 import { analyzeArtifactHtml } from './artifactTools';
+import { rememberProjectInstruction } from './services/memory/projectMemory';
 
 // Components
 import {
@@ -95,6 +96,7 @@ import {
     StarIcon,
     DownloadIcon,
     ModelPicker,
+    ProjectMemoryPanel,
 } from './components';
 
 // Utilities
@@ -228,7 +230,7 @@ export default function App() {
     // Drawer state
     const [drawerState, setDrawerState] = useState<{
         isOpen: boolean;
-        mode: 'code' | 'variations' | 'history' | 'export' | 'inspect' | 'images' | null;
+        mode: 'code' | 'variations' | 'history' | 'export' | 'inspect' | 'images' | 'memory' | null;
         title: string;
         data: any;
     }>({ isOpen: false, mode: null, title: '', data: null });
@@ -602,6 +604,72 @@ export default function App() {
             return;
         }
 
+        if (currentSession && focusedArtifact && focusedArtifactIndex !== null && focusedArtifact.status === 'complete') {
+            setIsLoading(true);
+            abortControllerRef.current?.abort();
+            const controller = new AbortController();
+            abortControllerRef.current = controller;
+            activeGenerationIdRef.current = currentSession.id;
+            const previousHtml = focusedArtifact.html;
+            const direction = focusedArtifact.direction
+                || FALLBACK_DESIGN_DIRECTIONS[focusedArtifactIndex % FALLBACK_DESIGN_DIRECTIONS.length];
+
+            try {
+                const client = createTextClient({ modelId: textModelId, apiKey });
+                const brief = createDesignBriefFromPrompt(
+                    currentSession.prompt,
+                    focusedArtifact.viewportId || DEFAULT_VIEWPORT_ID,
+                );
+                const generatedHtml = await client.generateVariation({
+                    brief,
+                    direction,
+                    references: [],
+                    currentHtml: previousHtml,
+                    instruction: trimmedInput,
+                    memory: (currentSession.memory || []).map((entry) => entry.text),
+                }, controller.signal);
+                if (controller.signal.aborted) return;
+                const normalized = normalizeArtifactHtml(generatedHtml, focusedArtifact.styleName, { requireComplete: true });
+                if (!normalized) throw new Error(`${activeTextModel.label} returned an incomplete design update. Your current design was kept.`);
+                if (normalized === previousHtml) {
+                    showToast('No changes applied');
+                    return;
+                }
+
+                setHistoryByArtifact((history) => {
+                    const next = new Map(history);
+                    const existing = history.get(focusedArtifact.id);
+                    next.set(focusedArtifact.id, {
+                        past: [...(existing?.past || []), previousHtml].slice(-25),
+                        future: [],
+                    });
+                    return next;
+                });
+                setSessions((existingSessions) => existingSessions.map((session) => session.id !== currentSession.id ? session : {
+                    ...session,
+                    memory: rememberProjectInstruction(session.memory || [], trimmedInput),
+                    artifacts: session.artifacts.map((artifact) => artifact.id === focusedArtifact.id ? {
+                        ...artifact,
+                        html: normalized,
+                        status: 'complete',
+                        phase: 'complete',
+                        modelId: textModelId,
+                        finishedAt: Date.now(),
+                        error: undefined,
+                    } : artifact),
+                }));
+                showToast('Updated current design');
+            } catch (error) {
+                if (!controller.signal.aborted) handleApiError(error);
+            } finally {
+                if (abortControllerRef.current === controller) abortControllerRef.current = null;
+                if (activeGenerationIdRef.current === currentSession.id) activeGenerationIdRef.current = null;
+                setIsLoading(false);
+                window.setTimeout(() => inputRef.current?.focus(), 100);
+            }
+            return;
+        }
+
         setIsLoading(true);
         const baseTime = Date.now();
         const sessionId = generateId();
@@ -757,7 +825,7 @@ export default function App() {
             }
             setTimeout(() => inputRef.current?.focus(), 100);
         }
-    }, [inputValue, isLoading, apiKey, textModelId, activeTextModel.label, activeTextModel.supportsVision, sessions.length, referenceImages, selectedTheme, openApiKeyModal, handleApiError, setSessions, setCurrentSessionIndex, showToast]);
+    }, [inputValue, isLoading, apiKey, textModelId, activeTextModel.label, activeTextModel.supportsVision, sessions.length, referenceImages, selectedTheme, openApiKeyModal, handleApiError, setSessions, setCurrentSessionIndex, showToast, currentSession, focusedArtifact, focusedArtifactIndex, setHistoryByArtifact]);
 
     const stopGeneration = () => {
         // Abort the controller first to stop network requests
@@ -923,6 +991,7 @@ export default function App() {
                 references: [],
                 currentHtml: artifact.html,
                 instruction: `Repair responsive layout at ${viewport.width} by ${viewport.height} CSS pixels. The measured page is ${overflowX}px too wide. Preserve content, visual identity, and interactions. Remove horizontal page overflow by making rigid grids, forms, navigation, tables, and media reflow within the viewport. Do not hide required content.`,
+                memory: (session.memory || []).map((entry) => entry.text),
             }, controller.signal);
             const normalized = normalizeArtifactHtml(html, direction.name, { requireComplete: true });
             if (!normalized) throw new Error(`${activeTextModel.label} returned an incomplete responsive repair. Retry this direction.`);
@@ -1202,6 +1271,7 @@ export default function App() {
                 references: [],
                 currentHtml: artifact.html,
                 instruction: chip.prompt,
+                memory: (currentSession.memory || []).map((entry) => entry.text),
             }, controller.signal);
 
             const newHtml = normalizeArtifactHtml(generatedHtml, artifact.styleName, { requireComplete: true });
@@ -1249,6 +1319,28 @@ export default function App() {
 
     const handleShowHistory = () => {
         setDrawerState({ isOpen: true, mode: 'history', title: 'History', data: null });
+    };
+
+    const handleShowProjectMemory = () => {
+        if (!currentSession) return;
+        setDrawerState({ isOpen: true, mode: 'memory', title: 'Project memory', data: null });
+    };
+
+    const forgetProjectMemory = (memoryId: string) => {
+        if (!currentSession) return;
+        setSessions((existing) => existing.map((session) => session.id !== currentSession.id ? session : {
+            ...session,
+            memory: (session.memory || []).filter((entry) => entry.id !== memoryId),
+        }));
+    };
+
+    const clearProjectMemory = () => {
+        if (!currentSession) return;
+        setSessions((existing) => existing.map((session) => session.id !== currentSession.id ? session : {
+            ...session,
+            memory: [],
+        }));
+        showToast('Project memory cleared');
     };
 
     const handleShowImages = () => {
@@ -1629,6 +1721,14 @@ export default function App() {
                     <pre className="code-block"><code>{drawerState.data}</code></pre>
                 )}
 
+                {drawerState.mode === 'memory' && (
+                    <ProjectMemoryPanel
+                        entries={currentSession?.memory || []}
+                        onDelete={forgetProjectMemory}
+                        onClear={clearProjectMemory}
+                    />
+                )}
+
                 {drawerState.mode === 'variations' && (
                     <div className="variations-container">
                         {/* Show suggestions if no variation built yet */}
@@ -2006,6 +2106,7 @@ export default function App() {
                         onOpenExport={() => {
                             setDrawerState({ isOpen: true, mode: 'export', title: 'Export', data: null });
                         }}
+                        onOpenMemory={handleShowProjectMemory}
                         onToggleMoreDropdown={() => setDropdownOpen(!dropdownOpen)}
                         onGenerateVariations={() => { handleGenerateVariations(); setDropdownOpen(false); }}
                         onShowCode={() => { handleShowCode(); setDropdownOpen(false); }}
@@ -2066,7 +2167,7 @@ export default function App() {
                                     />
                                 ) : (
                                     <div className="loading-indicator" role="status" aria-live="polite">
-                                        <span className="loading-text">{currentSession?.prompt || lastPrompt}</span>
+                                        <span className="loading-text">{focusedArtifactIndex !== null ? lastPrompt : currentSession?.prompt || lastPrompt}</span>
                                         <ThinkingIcon />
                                     </div>
                                 )}
@@ -2130,7 +2231,16 @@ export default function App() {
                                     onChange={chooseTextModel}
                                 />
                             </div>
-                            <span className="composer-key-hint">Enter to send · Shift + Enter for a new line</span>
+                            {focusedArtifact ? (
+                                <span className="composer-context">
+                                    Editing current design
+                                    {(currentSession?.memory?.length || 0) > 0
+                                        ? ` · ${currentSession?.memory?.length} remembered ${(currentSession?.memory?.length || 0) === 1 ? 'change' : 'changes'}`
+                                        : ''}
+                                </span>
+                            ) : (
+                                <span className="composer-key-hint">Enter to send · Shift + Enter for a new line</span>
+                            )}
                         </div>
                     </div>
                 </div>

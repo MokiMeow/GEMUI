@@ -35,9 +35,19 @@ const prepareApp = async (page: Page, options: { apiKey?: boolean; consent?: boo
         const url = route.request().url();
         if (url.includes('/openai/chat/completions')) {
             const request = route.request();
-            const body = request.postDataJSON() as { stream?: boolean };
+            const body = request.postDataJSON() as { stream?: boolean; messages?: Array<{ content?: unknown }> };
             expect(request.headers().authorization).toBe(`Bearer ${API_KEY}`);
             expect(url).not.toContain(API_KEY);
+            const userContent = body.messages?.at(-1)?.content;
+            if (!body.stream && typeof userContent === 'string' && userContent.includes('## Current complete artifact')) {
+                const edited = artifactHtml.replace('</body>', '<p id="follow-up-result">Follow-up applied</p></body>');
+                await route.fulfill({
+                    status: 200,
+                    contentType: 'application/json',
+                    body: JSON.stringify({ choices: [{ message: { content: edited } }] }),
+                });
+                return;
+            }
             if (body.stream) {
                 options.streamStarts?.push(Date.now());
                 await new Promise((resolve) => setTimeout(resolve, 120));
@@ -190,6 +200,55 @@ test('keeps every generated direction reachable on a narrow phone', async ({ pag
     expect((focusedPreview?.y || 0) + (focusedPreview?.height || 0)).toBeLessThanOrEqual((composer?.y || 0) - 8);
 });
 
+test('uses the focused composer as a bounded project follow-up editor', async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 640 });
+    await prepareApp(page);
+    await page.goto('/');
+
+    const composer = page.getByRole('textbox', { name: 'Describe the interface to generate' });
+    await composer.fill('A calm film library');
+    await page.getByRole('button', { name: 'Send prompt' }).click();
+    await page.getByRole('button', { name: 'Open Editorial narrative design' }).click();
+
+    const followUp = page.getByRole('textbox', { name: 'Describe a change to this design' });
+    await followUp.fill('Keep the purple palette and make the sidebar compact');
+    await page.getByRole('button', { name: 'Send prompt' }).click();
+
+    await expect(page.getByText('Editing current design · 1 remembered change')).toBeVisible();
+    await expect(page.locator('.session-group')).toHaveCount(1);
+    await expect.poll(async () => page.locator('.artifact-card.focused iframe').getAttribute('srcdoc'))
+        .toContain('follow-up-result');
+
+    await page.locator('.action-menu').getByRole('button', { name: 'More actions' }).click();
+    await page.getByRole('menuitem', { name: 'Project memory' }).click();
+    await expect(page.getByRole('dialog', { name: 'Project memory' })).toContainText('Keep the purple palette and make the sidebar compact');
+    await page.getByRole('button', { name: 'Clear project memory' }).click();
+    await expect(page.getByText(/No remembered changes yet/i)).toBeVisible();
+    expect(await page.evaluate(() => Object.keys(localStorage).some((key) => key.includes('memory')))).toBe(false);
+});
+
+test('keeps focused phone controls on one row and removes the ghost dot', async ({ page }) => {
+    await prepareApp(page);
+    await page.goto('/');
+    const composer = page.getByRole('textbox', { name: 'Describe the interface to generate' });
+    await composer.fill('A responsive cinema library');
+    await page.getByRole('button', { name: 'Send prompt' }).click();
+    await page.getByRole('button', { name: 'Open Editorial narrative design' }).click();
+
+    for (const width of [320, 360, 390, 430]) {
+        await page.setViewportSize({ width, height: 700 });
+        const header = page.locator('.header-left');
+        const actions = page.locator('.action-menu');
+        const [headerBox, actionBox] = await Promise.all([header.boundingBox(), actions.boundingBox()]);
+        expect(headerBox).not.toBeNull();
+        expect(actionBox).not.toBeNull();
+        expect(Math.abs((headerBox?.y || 0) - (actionBox?.y || 0))).toBeLessThanOrEqual(4);
+        expect((headerBox?.x || 0) + (headerBox?.width || 0)).toBeLessThanOrEqual(actionBox?.x || 0);
+        expect((actionBox?.x || 0) + (actionBox?.width || 0)).toBeLessThanOrEqual(width);
+        expect(await page.locator('.artifact-card.focused').evaluate((element) => getComputedStyle(element, '::before').content)).toBe('none');
+    }
+});
+
 test('hydrates local projects before importing a v2 share and keeps dialogs keyboard-safe', async ({ page }) => {
     const persisted = {
         sessions: [{
@@ -253,7 +312,7 @@ test('keeps the checked provider storage control visibly high contrast', async (
     await page.goto('/');
 
     await page.getByRole('button', { name: /API Key configured/i }).click();
-    const dialog = page.getByRole('dialog', { name: 'AI provider keys' });
+    const dialog = page.getByRole('dialog', { name: 'Connections' });
     const checkbox = dialog.getByRole('checkbox', { name: 'Keep this key on this device' });
     await checkbox.click();
     await expect(checkbox).toBeChecked();
@@ -314,8 +373,8 @@ test('keeps core panels inside phone, tablet, and laptop viewports', async ({ pa
             await expectInsideViewport(page.locator('.bottom-bar'));
 
             await page.getByRole('button', { name: /API Key configured/i }).click();
-            await expectInsideViewport(page.getByRole('dialog', { name: 'AI provider keys' }));
-            await page.getByRole('button', { name: 'Close AI provider keys' }).click();
+            await expectInsideViewport(page.getByRole('dialog', { name: 'Connections' }));
+            await page.getByRole('button', { name: 'Close Connections' }).click();
 
             await page.getByRole('button', { name: 'History' }).click();
             await expectInsideViewport(page.locator('.drawer-content'));
@@ -395,8 +454,25 @@ test('keeps long prompts readable and uses restrained composer controls', async 
 
     const prompt = page.getByRole('textbox', { name: 'Describe the interface to generate' });
     expect(await prompt.evaluate((element) => element.tagName)).toBe('TEXTAREA');
-    await prompt.fill('Create a calm portfolio dashboard with a detailed holdings table, clear risk indicators, a compact watchlist, and responsive navigation that remains easy to scan on a laptop.');
-    expect(await prompt.evaluate((element) => element.scrollHeight > 46 && getComputedStyle(element).whiteSpace === 'pre-wrap')).toBe(true);
+    await prompt.fill('Create a calm portfolio dashboard with a detailed holdings table, clear risk indicators, a compact watchlist, and responsive navigation that remains easy to scan on a laptop. '.repeat(10));
+    expect(await prompt.evaluate((element) => (
+        element.scrollHeight > element.clientHeight
+        && element.clientHeight <= 120
+        && getComputedStyle(element).whiteSpace === 'pre-wrap'
+        && getComputedStyle(element).overflowY === 'auto'
+    ))).toBe(true);
+
+    await page.getByRole('button', { name: 'Prompt and theme options' }).click();
+    const optionsDialog = page.getByRole('dialog', { name: 'Prompt and theme options' });
+    await expect(optionsDialog).toBeVisible();
+    const [optionsBox, composerBox] = await Promise.all([
+        optionsDialog.boundingBox(),
+        page.locator('.input-container').boundingBox(),
+    ]);
+    expect(optionsBox).not.toBeNull();
+    expect(composerBox).not.toBeNull();
+    expect((optionsBox?.y || 0) + (optionsBox?.height || 0)).toBeLessThanOrEqual(composerBox?.y || 0);
+    await page.getByRole('button', { name: 'Prompt and theme options' }).click();
 
     await page.locator('.stage-container').click({ position: { x: 300, y: 260 } });
     const inputContainer = page.locator('.input-container');

@@ -14,6 +14,7 @@ const props = (overrides: Partial<Parameters<typeof ActionMenu>[0]> = {}): Param
     onToggleStyleChips: vi.fn(),
     onToggleFavorite: vi.fn(),
     onOpenExport: vi.fn(),
+    onOpenMemory: vi.fn(),
     onToggleMoreDropdown: vi.fn(),
     onGenerateVariations: vi.fn(),
     onShowCode: vi.fn(),
@@ -41,7 +42,8 @@ describe('ActionMenu', () => {
 
         expect(screen.getByRole('navigation', { name: 'Design actions' })).toBeInTheDocument();
         expect(screen.getByRole('menu')).toBeInTheDocument();
-        expect(screen.getAllByRole('menuitem')).toHaveLength(7);
+        expect(screen.getAllByRole('menuitem')).toHaveLength(8);
+        expect(screen.getByRole('menuitem', { name: 'Project memory' })).toBeInTheDocument();
         screen.getByRole('menuitem', { name: 'Figma JSON' }).click();
         expect(onExportFigma).toHaveBeenCalledOnce();
     });

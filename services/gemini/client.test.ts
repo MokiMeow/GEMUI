@@ -108,4 +108,38 @@ describe('Gemini client', () => {
                 message: expect.not.stringContaining('test-key'),
             });
     });
+
+    it('explains that a 429 may be a Gemini tier, daily, token, request, or spend quota', async () => {
+        const generateContent = vi.fn().mockRejectedValue({ code: 429, message: 'RESOURCE_EXHAUSTED' });
+        const factory = vi.fn().mockResolvedValue({ models: { generateContent } });
+        const client = createGeminiClient('test-key', factory);
+
+        await expect(client.generateImage({
+            model: 'gemini-3.1-flash-image',
+            prompt: 'A calm landscape',
+            aspectRatio: '1:1',
+            imageSize: '1K',
+        }, new AbortController().signal)).rejects.toThrow(/quota.*tier.*daily.*token.*request.*spend.*AI Studio/i);
+    });
+
+    it('stops SDK image generation when Gemini never finishes', async () => {
+        const generateContent = vi.fn(() => new Promise<never>(() => {}));
+        const factory = vi.fn().mockResolvedValue({ models: { generateContent } });
+        const client = createGeminiClient('test-key', factory, 25);
+
+        const outcome = await Promise.race([
+            client.generateImage({
+                model: 'gemini-3.1-flash-image',
+                prompt: 'A calm landscape',
+                aspectRatio: '1:1',
+                imageSize: '1K',
+            }, new AbortController().signal).then(
+                () => 'completed',
+                (error: Error) => error.message,
+            ),
+            new Promise<string>((resolve) => setTimeout(() => resolve('still-pending'), 100)),
+        ]);
+
+        expect(outcome).toMatch(/did not finish within the allowed time/i);
+    });
 });
