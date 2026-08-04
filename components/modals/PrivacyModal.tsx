@@ -20,7 +20,7 @@ export const PrivacyModal: React.FC<PrivacyModalProps> = ({ isOpen, onAccept }) 
     return (
         <Dialog
             isOpen={isOpen}
-            title="Welcome to GEMUI"
+            title="Welcome to Flash UI"
             onClose={onAccept}
             dismissible={false}
             contentClassName="modal-content privacy-modal"
@@ -41,11 +41,11 @@ export const PrivacyModal: React.FC<PrivacyModalProps> = ({ isOpen, onAccept }) 
                         </li>
                         <li>
                             <strong>Direct API calls only</strong>
-                            <span>Your prompts go directly to the AI provider you choose: Google, OpenAI, Anthropic, DeepSeek, or Kimi. GEMUI has no proxy server.</span>
+                            <span>Your prompts go directly to the AI provider you choose: Google, OpenAI, Anthropic, DeepSeek, or Kimi. Flash UI has no proxy server.</span>
                         </li>
                         <li>
-                            <strong>No GEMUI tracking</strong>
-                            <span>GEMUI does not use analytics or tracking cookies. Your chosen provider processes only the requests you send.</span>
+                            <strong>No Flash UI tracking</strong>
+                            <span>Flash UI does not use analytics or tracking cookies. Your chosen provider processes only the requests you send.</span>
                         </li>
                         <li>
                             <strong>Clear anytime</strong>
@@ -53,7 +53,7 @@ export const PrivacyModal: React.FC<PrivacyModalProps> = ({ isOpen, onAccept }) 
                         </li>
                     </ul>
                     <p className="privacy-terms">
-                        Each provider's current terms apply. GEMUI links them from the provider-key settings before you connect.
+                        Each provider's current terms apply. Flash UI links them from the provider-key settings before you connect.
                     </p>
                     <div className="modal-actions privacy-actions">
                         <button className="modal-btn primary privacy-accept-btn" onClick={onAccept}>

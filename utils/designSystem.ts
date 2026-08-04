@@ -17,7 +17,7 @@ export type DesignTokens = {
  * Format tokens as CSS :root variables
  */
 export const formatTokensAsCss = (tokens: DesignTokens): string => {
-    const lines: string[] = ['/* GEMUI Design Tokens */', ':root {'];
+    const lines: string[] = ['/* Flash UI Design Tokens */', ':root {'];
 
     // Colors
     if (tokens.colors.length > 0) {
@@ -79,7 +79,7 @@ export const formatTokensAsCss = (tokens: DesignTokens): string => {
 export const formatTokensAsJson = (tokens: DesignTokens): string => {
     const designSystem = {
         $schema: 'https://design-tokens.github.io/community-group/format/',
-        name: 'GEMUI Export',
+        name: 'Flash UI Export',
         timestamp: new Date().toISOString(),
         tokens: {
             colors: tokens.colors.reduce(

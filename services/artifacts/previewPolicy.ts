@@ -16,7 +16,7 @@ export const PREVIEW_CSP = [
 ].join('; ');
 
 export const buildPreviewDocument = (rawHtml: string, measurementId?: string): string => {
-    const normalized = normalizeArtifactHtml(rawHtml, 'GEMUI preview');
+    const normalized = normalizeArtifactHtml(rawHtml, 'Flash UI preview');
     if (!normalized) return '';
     const doc = new DOMParser().parseFromString(normalized, 'text/html');
     doc.querySelectorAll('meta[http-equiv="Content-Security-Policy" i]').forEach((element) => element.remove());

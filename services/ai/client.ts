@@ -17,6 +17,9 @@ import { getTextModel, type ProviderId, type TextModel, type TextModelId } from 
 
 type Fetcher = typeof fetch;
 
+const DEFAULT_REQUEST_TIMEOUT_MS = 30_000;
+const DEFAULT_STREAM_INACTIVITY_MS = 45_000;
+
 export interface TextClient {
     planDirections(brief: DesignBrief, references: GeminiReference[], signal: AbortSignal): Promise<DesignDirection[]>;
     streamArtifact(brief: DesignBrief, direction: DesignDirection, references: GeminiReference[], signal: AbortSignal): AsyncIterable<string>;
@@ -136,10 +139,48 @@ const ensureReferenceSupport = (model: TextModel, references: readonly Reference
     }
 };
 
-const openAiHeaders = (apiKey: string) => ({
+const openAiHeaders = (apiKey: string, provider: ProviderId) => ({
     Authorization: `Bearer ${apiKey}`,
     'Content-Type': 'application/json',
+    ...(provider === 'google' ? { 'x-goog-api-client': 'flash-ui/1.0.0' } : {}),
 });
+
+const fetchWithTimeout = async (
+    fetcher: Fetcher,
+    input: RequestInfo | URL,
+    init: RequestInit,
+    model: TextModel,
+    signal: AbortSignal,
+    timeoutMs: number,
+): Promise<Response> => {
+    const controller = new AbortController();
+    const forwardAbort = () => controller.abort(signal.reason);
+    if (signal.aborted) forwardAbort();
+    else signal.addEventListener('abort', forwardAbort, { once: true });
+
+    let timeoutId: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<never>((_, reject) => {
+        timeoutId = setTimeout(() => {
+            controller.abort();
+            reject(new ProviderRequestError(
+                model.provider,
+                model.id,
+                'REQUEST_TIMEOUT',
+                `${model.label} did not start responding. Retry this direction.`,
+            ));
+        }, timeoutMs);
+    });
+
+    try {
+        return await Promise.race([
+            fetcher(input, { ...init, signal: controller.signal }),
+            timeout,
+        ]);
+    } finally {
+        if (timeoutId !== undefined) clearTimeout(timeoutId);
+        signal.removeEventListener('abort', forwardAbort);
+    }
+};
 
 const openAiBody = (model: TextModel, system: string, prompt: string, references: GeminiReference[], options: {
     stream?: boolean;
@@ -188,27 +229,33 @@ const requestText = async (
     references: GeminiReference[],
     signal: AbortSignal,
     json: boolean,
+    requestTimeoutMs: number,
 ): Promise<string> => {
     ensureReferenceSupport(model, references);
     const isAnthropic = model.provider === 'anthropic';
-    const response = await assertOk(await fetcher(
+    const response = await assertOk(await fetchWithTimeout(fetcher,
         isAnthropic ? 'https://api.anthropic.com/v1/messages' : ENDPOINTS[model.provider as Exclude<ProviderId, 'anthropic'>],
         {
             method: 'POST',
-            signal,
             headers: isAnthropic ? {
                 'x-api-key': apiKey,
                 'anthropic-version': '2023-06-01',
                 'anthropic-dangerous-direct-browser-access': 'true',
                 'Content-Type': 'application/json',
-            } : openAiHeaders(apiKey),
+            } : openAiHeaders(apiKey, model.provider),
             body: JSON.stringify(isAnthropic
                 ? anthropicBody(model, system, prompt, references, { stream: false })
                 : openAiBody(model, system, prompt, references, { stream: false, json })),
         },
+        model,
+        signal,
+        requestTimeoutMs,
     ), model);
     const body = await response.json() as Record<string, unknown>;
     if (isAnthropic) {
+        if (body.stop_reason === 'max_tokens') {
+            throw new ProviderRequestError(model.provider, model.id, 'TOKEN_LIMIT', `${model.label} reached its output token limit. Retry this direction.`);
+        }
         const content = Array.isArray(body.content) ? body.content : [];
         return content
             .filter((block): block is { type: string; text: string } => Boolean(block) && typeof block === 'object' && (block as { type?: unknown }).type === 'text' && typeof (block as { text?: unknown }).text === 'string')
@@ -216,28 +263,58 @@ const requestText = async (
             .join('');
     }
     const choices = Array.isArray(body.choices) ? body.choices : [];
-    const first = choices[0] as { message?: { content?: unknown } } | undefined;
+    const first = choices[0] as { finish_reason?: unknown; message?: { content?: unknown } } | undefined;
+    if (first?.finish_reason === 'length') {
+        throw new ProviderRequestError(model.provider, model.id, 'TOKEN_LIMIT', `${model.label} reached its output token limit. Retry this direction.`);
+    }
     return typeof first?.message?.content === 'string' ? first.message.content : '';
 };
 
-async function* sseData(response: Response): AsyncIterable<{ event: string; data: string }> {
+const readStreamChunk = <T>(
+    reader: ReadableStreamDefaultReader<T>,
+    model: TextModel,
+    inactivityMs: number,
+): Promise<ReadableStreamReadResult<T>> => new Promise((resolve, reject) => {
+    const timeout = setTimeout(() => reject(new ProviderRequestError(
+        model.provider,
+        model.id,
+        'STREAM_TIMEOUT',
+        `${model.label} stopped responding. The partial draft was kept so you can retry this direction.`,
+    )), inactivityMs);
+    reader.read().then(
+        (result) => {
+            clearTimeout(timeout);
+            resolve(result);
+        },
+        (error) => {
+            clearTimeout(timeout);
+            reject(error);
+        },
+    );
+});
+
+async function* sseData(response: Response, model: TextModel, inactivityMs: number): AsyncIterable<{ event: string; data: string }> {
     if (!response.body) throw new Error('The provider returned no response stream.');
     const reader = response.body.getReader();
     const decoder = new TextDecoder();
     let buffer = '';
     let finished = false;
-    while (!finished) {
-        const result = await reader.read();
-        finished = result.done;
-        buffer += decoder.decode(result.value, { stream: !finished }).replace(/\r\n/g, '\n');
-        const events = buffer.split('\n\n');
-        buffer = events.pop() || '';
-        for (const raw of events) {
-            const lines = raw.split('\n');
-            const event = lines.find((line) => line.startsWith('event:'))?.slice(6).trim() || 'message';
-            const data = lines.filter((line) => line.startsWith('data:')).map((line) => line.slice(5).trimStart()).join('\n');
-            if (data) yield { event, data };
+    try {
+        while (!finished) {
+            const result = await readStreamChunk(reader, model, inactivityMs);
+            finished = result.done;
+            buffer += decoder.decode(result.value, { stream: !finished }).replace(/\r\n/g, '\n');
+            const events = buffer.split('\n\n');
+            buffer = events.pop() || '';
+            for (const raw of events) {
+                const lines = raw.split('\n');
+                const event = lines.find((line) => line.startsWith('event:'))?.slice(6).trim() || 'message';
+                const data = lines.filter((line) => line.startsWith('data:')).map((line) => line.slice(5).trimStart()).join('\n');
+                if (data) yield { event, data };
+            }
         }
+    } finally {
+        reader.releaseLock();
     }
     if (buffer.trim()) {
         const lines = buffer.split('\n');
@@ -255,38 +332,52 @@ const streamText = async function* (
     prompt: string,
     references: GeminiReference[],
     signal: AbortSignal,
+    requestTimeoutMs: number,
+    streamInactivityMs: number,
 ): AsyncIterable<string> {
     ensureReferenceSupport(model, references);
     const isAnthropic = model.provider === 'anthropic';
-    const response = await assertOk(await fetcher(
+    const response = await assertOk(await fetchWithTimeout(fetcher,
         isAnthropic ? 'https://api.anthropic.com/v1/messages' : ENDPOINTS[model.provider as Exclude<ProviderId, 'anthropic'>],
         {
             method: 'POST',
-            signal,
             headers: isAnthropic ? {
                 'x-api-key': apiKey,
                 'anthropic-version': '2023-06-01',
                 'anthropic-dangerous-direct-browser-access': 'true',
                 'Content-Type': 'application/json',
-            } : openAiHeaders(apiKey),
+            } : openAiHeaders(apiKey, model.provider),
             body: JSON.stringify(isAnthropic
                 ? anthropicBody(model, system, prompt, references, { stream: true })
                 : openAiBody(model, system, prompt, references, { stream: true, json: false })),
         },
+        model,
+        signal,
+        requestTimeoutMs,
     ), model);
 
-    for await (const item of sseData(response)) {
+    for await (const item of sseData(response, model, streamInactivityMs)) {
         if (item.data === '[DONE]') return;
         let parsed: Record<string, unknown>;
         try { parsed = JSON.parse(item.data) as Record<string, unknown>; } catch { continue; }
         if (isAnthropic) {
+            if (item.event === 'message_delta') {
+                const delta = parsed.delta as { stop_reason?: unknown } | undefined;
+                if (delta?.stop_reason === 'max_tokens') {
+                    throw new ProviderRequestError(model.provider, model.id, 'TOKEN_LIMIT', `${model.label} reached its output token limit. Retry this direction.`);
+                }
+                continue;
+            }
             if (item.event !== 'content_block_delta') continue;
             const delta = parsed.delta as { type?: unknown; text?: unknown } | undefined;
             if (delta?.type === 'text_delta' && typeof delta.text === 'string') yield delta.text;
             continue;
         }
         const choices = Array.isArray(parsed.choices) ? parsed.choices : [];
-        const first = choices[0] as { delta?: { content?: unknown } } | undefined;
+        const first = choices[0] as { delta?: { content?: unknown }; finish_reason?: unknown } | undefined;
+        if (first?.finish_reason === 'length') {
+            throw new ProviderRequestError(model.provider, model.id, 'TOKEN_LIMIT', `${model.label} reached its output token limit. Retry this direction.`);
+        }
         if (typeof first?.delta?.content === 'string') yield first.delta.content;
     }
 };
@@ -295,10 +386,14 @@ export const createTextClient = ({
     modelId,
     apiKey,
     fetcher = fetch,
+    requestTimeoutMs = DEFAULT_REQUEST_TIMEOUT_MS,
+    streamInactivityMs = DEFAULT_STREAM_INACTIVITY_MS,
 }: {
     modelId: TextModelId;
     apiKey: string;
     fetcher?: Fetcher;
+    requestTimeoutMs?: number;
+    streamInactivityMs?: number;
 }): TextClient => {
     const model = getTextModel(modelId);
     return {
@@ -313,6 +408,7 @@ export const createTextClient = ({
                 references,
                 signal,
                 true,
+                requestTimeoutMs,
             );
             const parsed = parseJsonText(text);
             const value = parsed && typeof parsed === 'object' && !Array.isArray(parsed) && 'directions' in parsed
@@ -323,12 +419,12 @@ export const createTextClient = ({
 
         async *streamArtifact(brief, direction, references, signal) {
             const request = buildArtifactRequest({ brief, direction, references });
-            yield* streamText(fetcher, model, apiKey, request.systemInstruction, request.prompt, references, signal);
+            yield* streamText(fetcher, model, apiKey, request.systemInstruction, request.prompt, references, signal, requestTimeoutMs, streamInactivityMs);
         },
 
         async generateVariation(input, signal) {
             const request = buildVariationRequest(input);
-            const text = await requestText(fetcher, model, apiKey, request.systemInstruction, request.prompt, input.references, signal, false);
+            const text = await requestText(fetcher, model, apiKey, request.systemInstruction, request.prompt, input.references, signal, false, requestTimeoutMs);
             return stripMarkdownFence(text);
         },
 
@@ -343,6 +439,7 @@ export const createTextClient = ({
                 [],
                 signal,
                 true,
+                requestTimeoutMs,
             );
             return parseVisualEdit(parseJsonText(text));
         },

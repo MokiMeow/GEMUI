@@ -75,6 +75,7 @@ test('generates three safe directions and exports the selected viewport faithful
     await expect(page.getByRole('button', { name: 'Open Editorial narrative design' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Open Task workspace design' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Open Visual showcase design' })).toBeVisible();
+    await expect(page.getByText('Fits viewport')).toHaveCount(0);
     expect(streamStarts).toHaveLength(3);
     expect(Math.max(...streamStarts) - Math.min(...streamStarts)).toBeLessThan(500);
     expect(requestedUrls.some((url) => /vercel|analytics|insights/i.test(url))).toBe(false);
@@ -89,13 +90,28 @@ test('generates three safe directions and exports the selected viewport faithful
     }
 
     const firstCard = page.getByRole('button', { name: 'Open Editorial narrative design' });
+    await firstCard.hover();
+    expect(await firstCard.evaluate((element) => getComputedStyle(element).boxShadow)).toBe('none');
     await firstCard.focus();
     await page.keyboard.press('Enter');
-    await page.getByRole('radio', { name: 'Mobile 390 by 844' }).check();
+    const [focusedBox, composerBox] = await Promise.all([
+        page.locator('.artifact-card.focused').boundingBox(),
+        page.locator('.bottom-bar').boundingBox(),
+    ]);
+    await expect(page.locator('.artifact-card.focused')).toHaveCSS('border-top-width', '0px');
+    await expect(page.locator('.artifact-card.focused')).toHaveCSS('border-radius', '0px');
+    expect(focusedBox).not.toBeNull();
+    expect(composerBox).not.toBeNull();
+    expect((focusedBox?.y || 0) + (focusedBox?.height || 0)).toBeLessThanOrEqual((composerBox?.y || 0) - 16);
+    await page.getByRole('button', { name: 'Preview size: Laptop 1280 by 800' }).click();
+    await page.getByRole('menuitemradio', { name: 'Mobile 390 by 844' }).click();
     await expect(page.locator('.artifact-card.focused iframe')).toHaveCSS('width', '390px');
     await expect(page.locator('.artifact-card.focused iframe')).toHaveCSS('height', '844px');
 
-    await page.getByRole('button', { name: 'Open export options' }).click();
+    const designActions = page.getByRole('navigation', { name: 'Design actions' });
+    await expect(designActions.getByRole('button', { name: 'Style modifiers' })).toHaveCount(0);
+    await designActions.getByRole('button', { name: 'More actions' }).click();
+    await page.getByRole('menuitem', { name: 'Export' }).click();
     const htmlDownload = page.waitForEvent('download');
     await page.getByRole('button', { name: 'Download HTML' }).click();
     const htmlPath = await (await htmlDownload).path();
@@ -129,22 +145,21 @@ test('hydrates local projects before importing a v2 share and keeps dialogs keyb
     }, persisted);
     await page.goto(`/#share=v2.${shared}`);
 
-    const sharedCard = page.getByRole('button', { name: 'Open Shared direction design' });
-    await expect(sharedCard).toBeVisible();
+    const sharedHeading = page.frameLocator('.artifact-card.focused iframe').getByRole('heading', { name: 'Shared project workspace' });
+    await expect(sharedHeading).toBeVisible();
     expect(page.url()).not.toContain('#share=');
     await page.getByRole('button', { name: 'History' }).click();
     await expect(page.getByText('Saved local project')).toBeVisible();
     await expect(page.getByText('Shared project')).toBeVisible();
     await page.getByRole('button', { name: 'Close History' }).click();
 
-    await sharedCard.focus();
-    await page.keyboard.press('Enter');
     await expect(page.locator('.artifact-card.focused')).toHaveCount(1);
 
     await page.getByRole('textbox', { name: 'Describe a change to this design' }).focus();
     await page.keyboard.press('Control+k');
     const shortcuts = page.getByRole('dialog', { name: 'Keyboard Shortcuts' });
     await expect(shortcuts).toBeVisible();
+    await expect(shortcuts.getByRole('button', { name: 'Close Keyboard Shortcuts' })).toBeFocused();
     await page.keyboard.press('Escape');
     await expect(shortcuts).toBeHidden();
     await expect(page.getByRole('textbox', { name: 'Describe a change to this design' })).toBeFocused();
@@ -174,6 +189,24 @@ test('opens on the landing screen while keeping saved projects in History', asyn
 test('keeps long prompts readable and uses restrained composer controls', async ({ page }) => {
     await prepareApp(page);
     await page.goto('/');
+
+    const assertTooltipBelowAndInsideViewport = async (buttonName: string | RegExp) => {
+        const button = page.getByRole('button', { name: buttonName });
+        await button.hover();
+        const tooltip = page.getByRole('tooltip');
+        await expect(tooltip).toBeVisible();
+        const [buttonBox, tooltipBox] = await Promise.all([button.boundingBox(), tooltip.boundingBox()]);
+        expect(buttonBox).not.toBeNull();
+        expect(tooltipBox).not.toBeNull();
+        expect(tooltipBox?.y || 0).toBeGreaterThanOrEqual((buttonBox?.y || 0) + (buttonBox?.height || 0));
+        expect(tooltipBox?.x || 0).toBeGreaterThanOrEqual(8);
+        expect((tooltipBox?.x || 0) + (tooltipBox?.width || 0)).toBeLessThanOrEqual(1432);
+        await page.mouse.move(720, 400);
+        await expect(tooltip).toBeHidden();
+    };
+
+    await assertTooltipBelowAndInsideViewport('New design');
+    await assertTooltipBelowAndInsideViewport(/API Key configured/i);
 
     const prompt = page.getByRole('textbox', { name: 'Describe the interface to generate' });
     expect(await prompt.evaluate((element) => element.tagName)).toBe('TEXTAREA');
@@ -212,6 +245,43 @@ test('keeps long prompts readable and uses restrained composer controls', async 
     await expect(modelField.getByRole('radio', { name: /GPT Image 2/i })).toBeVisible();
     const drawerAccessibility = await new AxeBuilder({ page }).include('.drawer-content').analyze();
     expect(drawerAccessibility.violations.filter((violation) => violation.impact === 'serious' || violation.impact === 'critical')).toEqual([]);
+});
+
+test('keeps design-action labels on screen and presents a clear visual editor', async ({ page }) => {
+    await prepareApp(page);
+    await page.goto('/');
+
+    await page.getByRole('textbox', { name: 'Describe the interface to generate' }).fill('A calm project planning workspace');
+    await page.getByRole('button', { name: 'Send prompt' }).click();
+    await page.getByRole('button', { name: 'Open Editorial narrative design' }).click();
+
+    const moreActions = page.locator('.action-menu').getByRole('button', { name: 'More actions' });
+    await moreActions.hover();
+    const moreTooltip = page.getByRole('tooltip', { name: 'More actions' });
+    await expect(moreTooltip).toBeVisible();
+    const [actionBox, tooltipBox] = await Promise.all([moreActions.boundingBox(), moreTooltip.boundingBox()]);
+    expect(tooltipBox?.y || 0).toBeGreaterThanOrEqual((actionBox?.y || 0) + (actionBox?.height || 0));
+    expect((tooltipBox?.x || 0) + (tooltipBox?.width || 0)).toBeLessThanOrEqual(1432);
+    await page.mouse.move(720, 400);
+
+    await page.locator('.action-menu').getByRole('button', { name: 'Visual edit' }).click();
+    const visualPanel = page.getByRole('complementary', { name: 'Visual edit panel' });
+    await expect(visualPanel).toBeVisible();
+    await expect(page.locator('.bottom-bar')).toBeHidden();
+    await expect(visualPanel.getByText('Choose an element in the preview')).toBeVisible();
+    await expect(visualPanel.getByRole('button', { name: 'Show outlines' })).toBeVisible();
+    await expect(visualPanel.getByText('Quick Actions')).toHaveCount(0);
+    await expect(visualPanel.getByText('Spacing', { exact: true })).toHaveCount(0);
+
+    await page.frameLocator('.artifact-card.focused iframe').getByRole('heading', { name: 'Calm project workspace' }).click();
+    await expect(visualPanel.getByText('<h1>')).toBeVisible();
+    await expect(visualPanel.getByRole('textbox', { name: 'Text', exact: true })).toHaveValue('Calm project workspace');
+    await expect(visualPanel.getByRole('button', { name: 'Apply appearance' })).toBeVisible();
+    await expect(visualPanel.getByRole('textbox', { name: 'Describe one change' })).toBeVisible();
+    await expect(visualPanel.getByRole('button', { name: 'Delete selected element' })).toBeVisible();
+
+    const visualAccessibility = await new AxeBuilder({ page }).include('.visual-sidebar').analyze();
+    expect(visualAccessibility.violations.filter((violation) => violation.impact === 'serious' || violation.impact === 'critical')).toEqual([]);
 });
 
 test('opens a clean share without editor chrome, prompt, or a close control', async ({ page }) => {

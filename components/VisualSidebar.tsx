@@ -1,5 +1,5 @@
 /**
- * Visual Editing Sidebar Component
+ * Visual editing panel.
  */
 
 import React from 'react';
@@ -7,16 +7,15 @@ import { VisualSelection } from '../visualEditor';
 import { SparklesIcon } from './Icons';
 import { cssColorToHex } from '../utils/colorUtils';
 
-// Icons
 const ArrowLeftIcon = () => (
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-        <line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/>
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+        <line x1="19" y1="12" x2="5" y2="12" /><polyline points="12 19 5 12 12 5" />
     </svg>
 );
 
 const TrashIcon = () => (
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-        <polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+        <polyline points="3 6 5 6 21 6" /><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
     </svg>
 );
 
@@ -74,255 +73,209 @@ export const VisualSidebar: React.FC<VisualSidebarProps> = ({
     onRedo,
     onToggleXray,
 }) => {
+    const opacity = Number.parseFloat(visualEditDraft.opacity || '1');
+    const opacityPercent = Number.isFinite(opacity) ? Math.round(opacity * 100) : 100;
+
     return (
         <>
-            {/* Backdrop for mobile */}
-            <div
-                className={`sidebar-backdrop ${isOpen ? 'visible' : ''}`}
-                onClick={onClose}
-            />
+            <div className={`sidebar-backdrop ${isOpen ? 'visible' : ''}`} onClick={onClose} />
 
-            {/* Sidebar */}
-            <div className={`visual-sidebar ${isOpen ? 'open' : ''}`}>
+            <aside className={`visual-sidebar ${isOpen ? 'open' : ''}`} aria-label="Visual edit panel" aria-hidden={!isOpen} inert={!isOpen ? true : undefined}>
                 <div className="sidebar-header">
-                    <button className="back-to-chat" onClick={onClose}>
-                        <ArrowLeftIcon /> Back to Chat
+                    <div className="sidebar-heading">
+                        <strong>Visual edit</strong>
+                        <span>Edit the selected preview element.</span>
+                    </div>
+                    <button className="back-to-chat" onClick={onClose} aria-label="Close visual editor">
+                        <ArrowLeftIcon /> Done
                     </button>
                 </div>
+
                 <div className="sidebar-body">
-                    {/* Selection Info */}
-                    <div className="sidebar-section">
-                        <div className="section-title">Selection</div>
+                    <section className="sidebar-section" aria-labelledby="visual-selection-title">
+                        <div className="section-title" id="visual-selection-title">Selection</div>
                         {visualSelection ? (
                             <div className="selection-indicator">
                                 <span className="selection-tag">&lt;{visualSelection.tagName}&gt;</span>
-                                <span className="selection-name">
-                                    {visualSelection.textContent.slice(0, 20) || 'No text'}
+                                <span className="selection-name" title={visualSelection.textContent || 'Selected element'}>
+                                    {visualSelection.textContent.slice(0, 36) || 'Selected element'}
                                 </span>
                             </div>
                         ) : (
-                            <div className="drawer-hint">
-                                Click an element in the preview to select it.
+                            <div className="visual-empty-state">
+                                <strong>Choose an element in the preview</strong>
+                                <span>Hover to inspect, then click the element you want to change.</span>
                             </div>
                         )}
-                    </div>
+                    </section>
 
-                    {/* Quick Actions */}
-                    <div className="sidebar-section">
-                        <div className="section-title">Quick Actions</div>
-                        <div className="quick-actions">
-                            <button className="quick-btn" onClick={onUndo} disabled={!canUndo}>
-                                Undo
-                            </button>
-                            <button className="quick-btn" onClick={onRedo} disabled={!canRedo}>
-                                Redo
-                            </button>
+                    <section className="sidebar-section" aria-labelledby="visual-tools-title">
+                        <div className="section-title" id="visual-tools-title">Editor tools</div>
+                        <div className="visual-tool-row">
+                            <div className="quick-actions" aria-label="Edit history">
+                                <button className="quick-btn" onClick={onUndo} disabled={!canUndo}>Undo</button>
+                                <button className="quick-btn" onClick={onRedo} disabled={!canRedo}>Redo</button>
+                            </div>
                             <button
-                                className={`quick-btn ${visualXrayEnabled ? 'active' : ''}`}
+                                className={`outline-toggle ${visualXrayEnabled ? 'active' : ''}`}
                                 onClick={onToggleXray}
                                 aria-pressed={visualXrayEnabled}
                             >
-                                X-ray
+                                Show outlines
                             </button>
                         </div>
-                    </div>
+                    </section>
 
-                    {/* Text */}
                     {visualSelection && !visualSelection.hasElementChildren && (
-                        <div className="sidebar-section">
-                            <div className="section-title">Text</div>
+                        <section className="sidebar-section" aria-labelledby="visual-content-title">
+                            <div className="section-title" id="visual-content-title">Content</div>
                             <div className="property-group">
+                                <label className="property-label" htmlFor="visual-selected-text">Text</label>
                                 <textarea
+                                    id="visual-selected-text"
                                     className="property-textarea"
-                                    aria-label="Selected text"
                                     value={visualEditDraft.textContent}
-                                    onChange={(e) => onDraftChange({ textContent: e.target.value })}
-                                    placeholder="Edit text..."
+                                    onChange={(event) => onDraftChange({ textContent: event.target.value })}
+                                    placeholder="Edit selected text"
                                 />
-                                <button className="sidebar-btn secondary" onClick={onApplyText}>
-                                    Apply text
-                                </button>
+                                <button className="sidebar-btn secondary" onClick={onApplyText}>Apply text</button>
                             </div>
-                        </div>
+                        </section>
                     )}
 
-                    {/* Colors */}
                     {visualSelection && (
-                        <div className="sidebar-section">
-                            <div className="section-title">Colors</div>
-                            <div className="property-group">
-                                <label className="property-label">Text color</label>
-                                <div className="color-input-row">
-                                    <div className="color-swatch">
-                                        <input
-                                            type="color"
-                                            aria-label="Text color picker"
-                                            value={cssColorToHex(visualEditDraft.color) || '#ffffff'}
-                                            onChange={(e) => onDraftChange({ color: e.target.value })}
-                                        />
+                        <section className="sidebar-section" aria-labelledby="visual-appearance-title">
+                            <div className="section-title" id="visual-appearance-title">Appearance</div>
+
+                            <div className="property-subsection">
+                                <div className="property-subtitle">Color</div>
+                                <div className="property-grid">
+                                    <div className="property-group">
+                                        <label className="property-label" htmlFor="visual-text-color">Text color</label>
+                                        <div className="color-input-row">
+                                            <div className="color-swatch">
+                                                <input
+                                                    type="color"
+                                                    aria-label="Text color picker"
+                                                    value={cssColorToHex(visualEditDraft.color) || '#ffffff'}
+                                                    onChange={(event) => onDraftChange({ color: event.target.value })}
+                                                />
+                                            </div>
+                                            <input
+                                                id="visual-text-color"
+                                                className="property-input"
+                                                value={visualEditDraft.color}
+                                                onChange={(event) => onDraftChange({ color: event.target.value })}
+                                                placeholder="#ffffff"
+                                            />
+                                        </div>
                                     </div>
-                                    <input
-                                        className="property-input"
-                                        aria-label="Text color value"
-                                        value={visualEditDraft.color}
-                                        onChange={(e) => onDraftChange({ color: e.target.value })}
-                                        placeholder="#fff"
-                                    />
-                                </div>
-                            </div>
-                            <div className="property-group">
-                                <label className="property-label">Background</label>
-                                <div className="color-input-row">
-                                    <div className="color-swatch">
-                                        <input
-                                            type="color"
-                                            aria-label="Background color picker"
-                                            value={cssColorToHex(visualEditDraft.backgroundColor) || '#000000'}
-                                            onChange={(e) => onDraftChange({ backgroundColor: e.target.value })}
-                                        />
+                                    <div className="property-group">
+                                        <label className="property-label" htmlFor="visual-background-color">Background color</label>
+                                        <div className="color-input-row">
+                                            <div className="color-swatch">
+                                                <input
+                                                    type="color"
+                                                    aria-label="Background color picker"
+                                                    value={cssColorToHex(visualEditDraft.backgroundColor) || '#000000'}
+                                                    onChange={(event) => onDraftChange({ backgroundColor: event.target.value })}
+                                                />
+                                            </div>
+                                            <input
+                                                id="visual-background-color"
+                                                className="property-input"
+                                                value={visualEditDraft.backgroundColor}
+                                                onChange={(event) => onDraftChange({ backgroundColor: event.target.value })}
+                                                placeholder="transparent"
+                                            />
+                                        </div>
                                     </div>
-                                    <input
-                                        className="property-input"
-                                        aria-label="Background color value"
-                                        value={visualEditDraft.backgroundColor}
-                                        onChange={(e) => onDraftChange({ backgroundColor: e.target.value })}
-                                        placeholder="rgba(0,0,0,.5)"
-                                    />
                                 </div>
                             </div>
-                        </div>
-                    )}
 
-                    {/* Spacing */}
-                    {visualSelection && (
-                        <div className="sidebar-section">
-                            <div className="section-title">Spacing</div>
-                            <div className="spacing-grid">
-                                <div className="property-group">
-                                    <label className="property-label">Padding</label>
-                                    <input
-                                        className="property-input"
-                                        aria-label="Padding"
-                                        value={visualEditDraft.padding}
-                                        onChange={(e) => onDraftChange({ padding: e.target.value })}
-                                        placeholder="12px"
-                                    />
-                                </div>
-                                <div className="property-group">
-                                    <label className="property-label">Margin</label>
-                                    <input
-                                        className="property-input"
-                                        aria-label="Margin"
-                                        value={visualEditDraft.margin}
-                                        onChange={(e) => onDraftChange({ margin: e.target.value })}
-                                        placeholder="8px"
-                                    />
-                                </div>
-                                <div className="property-group">
-                                    <label className="property-label">Font size</label>
-                                    <input
-                                        className="property-input"
-                                        aria-label="Font size"
-                                        value={visualEditDraft.fontSize}
-                                        onChange={(e) => onDraftChange({ fontSize: e.target.value })}
-                                        placeholder="16px"
-                                    />
-                                </div>
-                                <div className="property-group">
-                                    <label className="property-label">Font weight</label>
-                                    <select
-                                        className="property-input"
-                                        aria-label="Font weight"
-                                        value={visualEditDraft.fontWeight}
-                                        onChange={(e) => onDraftChange({ fontWeight: e.target.value })}
-                                    >
-                                        <option value="">Default</option>
-                                        <option value="300">Light</option>
-                                        <option value="400">Normal</option>
-                                        <option value="500">Medium</option>
-                                        <option value="600">Semibold</option>
-                                        <option value="700">Bold</option>
-                                    </select>
-                                </div>
-                                <div className="property-group">
-                                    <label className="property-label">Radius</label>
-                                    <input
-                                        className="property-input"
-                                        aria-label="Border radius"
-                                        value={visualEditDraft.borderRadius}
-                                        onChange={(e) => onDraftChange({ borderRadius: e.target.value })}
-                                        placeholder="8px"
-                                    />
-                                </div>
-                                <div className="property-group">
-                                    <label className="property-label">Border</label>
-                                    <input
-                                        className="property-input"
-                                        aria-label="Border"
-                                        value={visualEditDraft.border}
-                                        onChange={(e) => onDraftChange({ border: e.target.value })}
-                                        placeholder="1px solid #fff"
-                                    />
-                                </div>
-                                <div className="property-group">
-                                    <label className="property-label">Opacity</label>
-                                    <input
-                                        className="property-input"
-                                        aria-label="Opacity"
-                                        type="range"
-                                        min="0"
-                                        max="1"
-                                        step="0.1"
-                                        value={visualEditDraft.opacity || '1'}
-                                        onChange={(e) => onDraftChange({ opacity: e.target.value })}
-                                    />
+                            <div className="property-subsection">
+                                <div className="property-subtitle">Layout</div>
+                                <div className="property-grid">
+                                    <div className="property-group">
+                                        <label className="property-label" htmlFor="visual-padding">Padding</label>
+                                        <input id="visual-padding" className="property-input" value={visualEditDraft.padding} onChange={(event) => onDraftChange({ padding: event.target.value })} placeholder="12px" />
+                                    </div>
+                                    <div className="property-group">
+                                        <label className="property-label" htmlFor="visual-margin">Margin</label>
+                                        <input id="visual-margin" className="property-input" value={visualEditDraft.margin} onChange={(event) => onDraftChange({ margin: event.target.value })} placeholder="8px" />
+                                    </div>
                                 </div>
                             </div>
-                            <button
-                                className="sidebar-btn"
-                                onClick={onApplyStyles}
-                                disabled={!visualSelection}
-                                style={{ marginTop: 12 }}
-                            >
-                                Apply styles
-                            </button>
-                        </div>
+
+                            <div className="property-subsection">
+                                <div className="property-subtitle">Type and shape</div>
+                                <div className="property-grid">
+                                    <div className="property-group">
+                                        <label className="property-label" htmlFor="visual-font-size">Font size</label>
+                                        <input id="visual-font-size" className="property-input" value={visualEditDraft.fontSize} onChange={(event) => onDraftChange({ fontSize: event.target.value })} placeholder="16px" />
+                                    </div>
+                                    <div className="property-group">
+                                        <label className="property-label" htmlFor="visual-font-weight">Font weight</label>
+                                        <select id="visual-font-weight" className="property-input" value={visualEditDraft.fontWeight} onChange={(event) => onDraftChange({ fontWeight: event.target.value })}>
+                                            <option value="">Default</option>
+                                            <option value="300">Light</option>
+                                            <option value="400">Normal</option>
+                                            <option value="500">Medium</option>
+                                            <option value="600">Semibold</option>
+                                            <option value="700">Bold</option>
+                                        </select>
+                                    </div>
+                                    <div className="property-group">
+                                        <label className="property-label" htmlFor="visual-radius">Radius</label>
+                                        <input id="visual-radius" className="property-input" value={visualEditDraft.borderRadius} onChange={(event) => onDraftChange({ borderRadius: event.target.value })} placeholder="8px" />
+                                    </div>
+                                    <div className="property-group">
+                                        <label className="property-label" htmlFor="visual-opacity">Opacity</label>
+                                        <div className="range-row">
+                                            <input id="visual-opacity" className="property-range" type="range" min="0" max="1" step="0.1" value={visualEditDraft.opacity || '1'} onChange={(event) => onDraftChange({ opacity: event.target.value })} />
+                                            <output htmlFor="visual-opacity">{opacityPercent}%</output>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div className="property-group">
+                                    <label className="property-label" htmlFor="visual-border">Border</label>
+                                    <input id="visual-border" className="property-input" value={visualEditDraft.border} onChange={(event) => onDraftChange({ border: event.target.value })} placeholder="1px solid #ffffff" />
+                                </div>
+                            </div>
+
+                            <button className="sidebar-btn" onClick={onApplyStyles}>Apply appearance</button>
+                        </section>
                     )}
 
-                    {/* AI Edit */}
                     {visualSelection && (
-                        <div className="sidebar-section">
-                            <div className="section-title">Ask AI</div>
+                        <section className="sidebar-section" aria-labelledby="visual-ai-title">
+                            <div className="section-title" id="visual-ai-title">AI adjustment</div>
                             <div className="property-group">
-                                <input
-                                    className="property-input"
-                                    aria-label="AI edit instruction"
+                                <label className="property-label" htmlFor="visual-ai-prompt">Describe one change</label>
+                                <textarea
+                                    id="visual-ai-prompt"
+                                    className="property-textarea compact"
                                     value={visualAiPrompt}
-                                    onChange={(e) => onAiPromptChange(e.target.value)}
-                                    placeholder="Make it bolder..."
+                                    onChange={(event) => onAiPromptChange(event.target.value)}
+                                    placeholder="Make this heading quieter and more compact"
                                     disabled={isLoading}
                                 />
-                                <button
-                                    className="sidebar-btn"
-                                    onClick={onRunAiEdit}
-                                    disabled={isLoading || !visualAiPrompt.trim()}
-                                >
-                                    <SparklesIcon /> Apply AI edit
+                                <button className="sidebar-btn" onClick={onRunAiEdit} disabled={isLoading || !visualAiPrompt.trim()}>
+                                    <SparklesIcon /> Apply AI change
                                 </button>
                             </div>
-                        </div>
+                        </section>
                     )}
 
-                    {/* Delete */}
                     {visualSelection && (
                         <div className="sidebar-actions">
                             <button className="sidebar-btn danger" onClick={onDeleteSelected}>
-                                <TrashIcon /> Delete element
+                                <TrashIcon /> Delete selected element
                             </button>
                         </div>
                     )}
                 </div>
-            </div>
+            </aside>
         </>
     );
 };

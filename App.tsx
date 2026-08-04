@@ -407,7 +407,7 @@ export default function App() {
         figmaExportControllerRef.current = controller;
         void controller.start(artifactId)
             .then((nodes) => {
-                downloadTextFile('gemui-figma.json', JSON.stringify({ version: 1, nodes }, null, 2), 'application/json;charset=utf-8');
+                downloadTextFile('flash-ui-figma.json', JSON.stringify({ version: 1, nodes }, null, 2), 'application/json;charset=utf-8');
                 showToast('Downloaded verified Figma JSON');
             })
             .catch((error: unknown) => showToast(error instanceof Error ? error.message : 'Figma export failed'))
@@ -704,7 +704,7 @@ export default function App() {
                         if (!reference.placeholder) return;
                         finalHtml = finalHtml.split(reference.placeholder).join(referenceImages[index].dataUrl);
                     });
-                    finalHtml = normalizeArtifactHtml(finalHtml, direction.name);
+                    finalHtml = normalizeArtifactHtml(finalHtml, direction.name, { requireComplete: true });
 
                     setSessions(prev => prev.map(sess =>
                         sess.id === sessionId ? {
@@ -713,7 +713,7 @@ export default function App() {
                                 art.id === artifact.id
                                     ? finalHtml
                                         ? { ...art, html: finalHtml, status: 'complete', phase: 'complete', finishedAt: Date.now(), error: undefined }
-                                        : { ...art, html: accumulatedHtml, status: 'error', phase: 'failed', finishedAt: Date.now(), error: `${activeTextModel.label} returned an empty artifact.` }
+                                        : { ...art, html: accumulatedHtml, status: 'error', phase: 'failed', finishedAt: Date.now(), error: `${activeTextModel.label} returned an incomplete artifact. Retry this direction.` }
                                     : art
                             )
                         } : sess
@@ -848,8 +848,8 @@ export default function App() {
                     finalHtml = finalHtml.split(reference.placeholder).join(referenceImages[index].dataUrl);
                 }
             });
-            finalHtml = normalizeArtifactHtml(finalHtml, direction.name);
-            if (!finalHtml) throw new Error(`${activeTextModel.label} returned an empty artifact.`);
+            finalHtml = normalizeArtifactHtml(finalHtml, direction.name, { requireComplete: true });
+            if (!finalHtml) throw new Error(`${activeTextModel.label} returned an incomplete artifact. Retry this direction.`);
 
             setSessions((current) => current.map((candidate) => candidate.id !== session.id ? candidate : {
                 ...candidate,
@@ -924,8 +924,8 @@ export default function App() {
                 currentHtml: artifact.html,
                 instruction: `Repair responsive layout at ${viewport.width} by ${viewport.height} CSS pixels. The measured page is ${overflowX}px too wide. Preserve content, visual identity, and interactions. Remove horizontal page overflow by making rigid grids, forms, navigation, tables, and media reflow within the viewport. Do not hide required content.`,
             }, controller.signal);
-            const normalized = normalizeArtifactHtml(html, direction.name);
-            if (!normalized) throw new Error(`${activeTextModel.label} returned an empty responsive repair.`);
+            const normalized = normalizeArtifactHtml(html, direction.name, { requireComplete: true });
+            if (!normalized) throw new Error(`${activeTextModel.label} returned an incomplete responsive repair. Retry this direction.`);
             setSessions((current) => current.map((candidate) => candidate.id !== session.id ? candidate : {
                 ...candidate,
                 artifacts: candidate.artifacts.map((item) => item.id === artifactId ? {
@@ -1196,7 +1196,7 @@ export default function App() {
                 name: artifact.styleName,
                 rationale: `Preserve the existing ${artifact.styleName} direction while applying the requested refinement.`,
             };
-            const newHtml = await client.generateVariation({
+            const generatedHtml = await client.generateVariation({
                 brief,
                 direction,
                 references: [],
@@ -1204,7 +1204,9 @@ export default function App() {
                 instruction: chip.prompt,
             }, controller.signal);
 
-            if (newHtml && newHtml !== artifact.html) {
+            const newHtml = normalizeArtifactHtml(generatedHtml, artifact.styleName, { requireComplete: true });
+            if (!newHtml) throw new Error(`${activeTextModel.label} returned an incomplete design update. Retry the change.`);
+            if (newHtml !== artifact.html) {
                 applyArtifactHtml(artifact.id, newHtml);
                 showToast(`Applied: ${chip.label}`);
             } else {
@@ -1389,7 +1391,7 @@ export default function App() {
             const result = await captureArtifactPng({
                 html: focusedArtifact.html,
                 viewportId: focusedArtifact.viewportId || DEFAULT_VIEWPORT_ID,
-                filename: `gemui-${focusedArtifact.viewportId || DEFAULT_VIEWPORT_ID}.png`,
+                filename: `flash-ui-${focusedArtifact.viewportId || DEFAULT_VIEWPORT_ID}.png`,
             });
             showToast(result.warnings.length ? `PNG downloaded with ${result.warnings.length} fidelity warning(s)` : 'PNG downloaded');
         } catch (error) {
@@ -1438,8 +1440,8 @@ export default function App() {
 
     const confirmationCopy = pendingDestructiveAction?.kind === 'wipe-all'
         ? {
-            title: 'Wipe all GEMUI data?',
-            description: 'This removes your API key, consent choice, and every locally saved GEMUI project from this browser.',
+            title: 'Wipe all Flash UI data?',
+            description: 'This removes your API key, consent choice, and every locally saved Flash UI project from this browser.',
             confirmLabel: 'Wipe all data',
         }
         : pendingDestructiveAction?.kind === 'clear-history'
@@ -1465,10 +1467,10 @@ export default function App() {
 
     if (sharedPresentation) {
         return (
-            <main className="shared-presentation" aria-label={sharedPresentation.styleName || 'Shared GEMUI design'}>
+            <main className="shared-presentation" aria-label={sharedPresentation.styleName || 'Shared Flash UI design'}>
                 <iframe
                     srcDoc={buildPreviewDocument(sharedPresentation.html)}
-                    title={sharedPresentation.styleName || 'Shared GEMUI design'}
+                    title={sharedPresentation.styleName || 'Shared Flash UI design'}
                     sandbox="allow-scripts"
                     referrerPolicy="no-referrer"
                 />
@@ -1587,7 +1589,7 @@ export default function App() {
                             </label>
                             <label>
                                 <input type="radio" name="share-mode" checked={shareMode === 'editable'} onChange={() => setShareMode('editable')} />
-                                <span><strong>Editable copy</strong><small>Loads the design into GEMUI so the recipient can continue.</small></span>
+                                <span><strong>Editable copy</strong><small>Loads the design into Flash UI so the recipient can continue.</small></span>
                             </label>
                             <label className="share-prompt-option">
                                 <input type="checkbox" checked={shareIncludePrompt} onChange={(event) => setShareIncludePrompt(event.target.checked)} />
@@ -1786,7 +1788,7 @@ export default function App() {
                 {drawerState.mode === 'export' && (
                     <ExportSheet
                         disabled={!focusedArtifact || focusedArtifact.status !== 'complete'}
-                        onDownloadHtml={() => focusedArtifact && downloadHtml('gemui-export.html', focusedArtifact.html)}
+                        onDownloadHtml={() => focusedArtifact && downloadHtml('flash-ui-export.html', focusedArtifact.html)}
                         onDownloadZip={async () => {
                             if (!currentSession) return;
                             try {
@@ -1985,15 +1987,14 @@ export default function App() {
                         );
                     })}
 
-                    {focusedArtifact && (
-                        <ViewportSelector
-                            value={focusedArtifact.viewportId || DEFAULT_VIEWPORT_ID}
-                            onChange={setArtifactViewport}
-                            disabled={isLoading || focusedArtifact.status !== 'complete'}
-                        />
-                    )}
-
                     <ActionMenu
+                        viewportControl={focusedArtifact ? (
+                            <ViewportSelector
+                                value={focusedArtifact.viewportId || DEFAULT_VIEWPORT_ID}
+                                onChange={setArtifactViewport}
+                                disabled={isLoading || focusedArtifact.status !== 'complete'}
+                            />
+                        ) : null}
                         isVisualMode={mode === 'visual'}
                         showStyleChips={showStyleChips}
                         isFavorite={isFocusedFavorite}
@@ -2037,7 +2038,7 @@ export default function App() {
                 <CreditsFooter />
 
                 {/* Bottom Input Bar */}
-                <div className="bottom-bar">
+                <div className={`bottom-bar ${visualEditsEnabled ? 'is-visual-mode' : ''}`}>
                     {focusedArtifactIndex === null && (
                         <AttachmentTray
                             references={referenceImages}

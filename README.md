@@ -1,6 +1,6 @@
-# GEMUI
+# Flash UI
 
-GEMUI is a browser-based design playground for turning one product brief into
+Flash UI is a browser-based design playground for turning one product brief into
 three distinct, working interface directions. Compare them, refine a direction
 visually or with another prompt, then export the complete artifact.
 
@@ -34,13 +34,13 @@ in `services/gemini/models.ts`.
 
 ## Privacy and local data
 
-GEMUI has no analytics or tracking integration. The browser calls the selected
-provider directly; there is no GEMUI application server between them.
+Flash UI has no analytics or tracking integration. The browser calls the selected
+provider directly; there is no Flash UI application server between them.
 
 Provider API keys are entered at runtime and are never read from build-time
 environment variables or bundled into deployed assets. Each key stays in
 `sessionStorage` by default. Explicit device persistence stores that provider's
-key in `localStorage`; **Wipe GEMUI data** removes only GEMUI-owned browser keys.
+key in `localStorage`; **Wipe Flash UI data** removes only Flash UI-owned browser keys.
 
 Projects and full generated HTML are stored locally in IndexedDB without string
 truncation. Existing `flash-ui:sessions:v1` localStorage data is normalized,

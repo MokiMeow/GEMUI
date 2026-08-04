@@ -113,7 +113,7 @@ export const ApiKeyModal: React.FC<ApiKeyModalProps> = ({
                     </label>
                     <p className="security-notice">
                         {rememberMe
-                            ? `Stored only in this browser. Requests go directly to ${config.label}; GEMUI has no key server.`
+                            ? `Stored only in this browser. Requests go directly to ${config.label}; Flash UI has no key server.`
                             : `Session only. The key is cleared when this browser session ends, and requests go directly to ${config.label}.`}
                         {' '}<a href={config.termsUrl} target="_blank" rel="noreferrer">Provider terms</a>
                     </p>
@@ -124,7 +124,7 @@ export const ApiKeyModal: React.FC<ApiKeyModalProps> = ({
                             </button>
                         )}
                         <button className="modal-btn danger subtle" onClick={onWipeAll}>
-                            Wipe GEMUI data
+                            Wipe Flash UI data
                         </button>
                         <button
                             className="modal-btn primary"

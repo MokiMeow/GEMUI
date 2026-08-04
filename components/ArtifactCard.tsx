@@ -105,39 +105,45 @@ const ArtifactCard = React.memo(({
     return (
         <div
             className={`artifact-card ${isFocused ? 'focused' : ''} ${isStreaming ? 'generating' : ''}`}
-            onClick={() => onFocusIndex(artifactIndex)}
-            onKeyDown={(event) => {
-                if (event.key === 'Enter' || event.key === ' ') {
-                    event.preventDefault();
-                    onFocusIndex(artifactIndex);
-                }
-            }}
-            role="button"
-            tabIndex={0}
-            aria-label={`Open ${artifact.styleName} design${isStreaming ? ', generating' : ''}`}
         >
+            {!isFocused && (
+                <button
+                    type="button"
+                    className="artifact-open-hit"
+                    onClick={() => onFocusIndex(artifactIndex)}
+                    aria-label={`Open ${artifact.styleName} design${isStreaming ? ', generating' : ''}`}
+                />
+            )}
             {/* Header - hidden when focused */}
             <div className="artifact-header">
                 <span className="artifact-style-tag">{artifact.styleName}</span>
-                {isComplete && (
-                    <div className="artifact-status-dot" aria-hidden="true" />
+                {isComplete && onRetry && (
+                    <button
+                        type="button"
+                        className="artifact-regenerate-btn"
+                        aria-label={`Regenerate ${artifact.styleName} direction`}
+                        onClick={() => onRetry(artifact.id)}
+                    >
+                        Regenerate
+                    </button>
                 )}
             </div>
 
             {/* Content area */}
             <div className="artifact-card-inner" ref={previewRef}>
-                {isComplete && overflowX !== null && (
-                    <div className={`preview-fit-badge ${overflowX > 1 ? 'overflowing' : 'fits'}`} role="status">
-                        <span>{overflowX > 1 ? `Overflow ${overflowX}px` : 'Fits viewport'}</span>
-                        {overflowX > 1 && onRepairResponsive && (
+                {isComplete && overflowX !== null && overflowX > 1 && (
+                    <div className="preview-overflow-warning" role="status">
+                        <span>{`Layout overflow ${overflowX}px`}</span>
+                        {onRepairResponsive && (
                             <button
                                 type="button"
+                                aria-label="Fix overflow"
                                 onClick={(event) => {
                                     event.stopPropagation();
                                     onRepairResponsive(artifact.id, overflowX);
                                 }}
                             >
-                                Repair
+                                Fix
                             </button>
                         )}
                     </div>

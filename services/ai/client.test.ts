@@ -19,6 +19,26 @@ const jsonResponse = (body: unknown) => new Response(JSON.stringify(body), {
 });
 
 describe('provider text client', () => {
+    it('times out before response headers when a provider request hangs', async () => {
+        const fetcher = vi.fn(() => new Promise<Response>(() => {}));
+        const client = createTextClient({
+            modelId: 'gemini-3.6-flash',
+            apiKey: 'test-key',
+            fetcher,
+            requestTimeoutMs: 20,
+        });
+
+        const outcome = await Promise.race([
+            client.planDirections(brief, [], new AbortController().signal).then(
+                () => 'completed',
+                (error: Error) => error.message,
+            ),
+            new Promise<string>((resolve) => setTimeout(() => resolve('still-pending'), 80)),
+        ]);
+
+        expect(outcome).toMatch(/did not start responding/i);
+    });
+
     it('routes OpenAI-compatible requests to the selected official endpoint', async () => {
         const fetcher = vi.fn().mockResolvedValue(jsonResponse({ choices: [{ message: { content: JSON.stringify(directions) } }] }));
         const client = createTextClient({ modelId: 'deepseek-v4-flash', apiKey: 'test-key', fetcher });
@@ -52,6 +72,74 @@ describe('provider text client', () => {
         for await (const chunk of client.streamArtifact(brief, direction, [], new AbortController().signal)) chunks.push(chunk);
 
         expect(chunks).toEqual(['<!doctype html>', '<html></html>']);
+    });
+
+    it('identifies Flash UI to Google on compatibility requests', async () => {
+        const fetcher = vi.fn().mockResolvedValue(jsonResponse({ choices: [{ message: { content: JSON.stringify({ directions }) } }] }));
+        const client = createTextClient({ modelId: 'gemini-3.6-flash', apiKey: 'test-key', fetcher });
+
+        await client.planDirections(brief, [], new AbortController().signal);
+
+        expect(fetcher.mock.calls[0][1]?.headers).toEqual(expect.objectContaining({
+            'x-goog-api-client': 'flash-ui/1.0.0',
+        }));
+    });
+
+    it('fails a stream that stops producing data so one direction cannot hang forever', async () => {
+        const body = new ReadableStream<Uint8Array>({
+            start(controller) {
+                controller.enqueue(new TextEncoder().encode('data: {"choices":[{"delta":{"content":"<!doctype html>"}}]}\n\n'));
+            },
+        });
+        const fetcher = vi.fn().mockResolvedValue(new Response(body, {
+            status: 200,
+            headers: { 'content-type': 'text/event-stream' },
+        }));
+        const client = createTextClient({
+            modelId: 'gemini-3.6-flash',
+            apiKey: 'test-key',
+            fetcher,
+            streamInactivityMs: 20,
+        });
+
+        const consume = (async () => {
+            for await (const chunk of client.streamArtifact(brief, direction, [], new AbortController().signal)) {
+                // Consume until the provider finishes or the client detects inactivity.
+                void chunk;
+            }
+            return 'completed';
+        })().then(
+            () => 'completed',
+            (error: Error) => error.message,
+        );
+        const outcome = await Promise.race([
+            consume,
+            new Promise<string>((resolve) => setTimeout(() => resolve('still-pending'), 80)),
+        ]);
+
+        expect(outcome).toMatch(/stopped responding/i);
+    });
+
+    it('rejects output cut off by a provider token limit', async () => {
+        const stream = [
+            'data: {"choices":[{"delta":{"content":"<!doctype html><html><body>Partial"}}]}\n\n',
+            'data: {"choices":[{"delta":{},"finish_reason":"length"}]}\n\n',
+            'data: [DONE]\n\n',
+        ];
+        const fetcher = vi.fn().mockResolvedValue(new Response(stream.join(''), {
+            status: 200,
+            headers: { 'content-type': 'text/event-stream' },
+        }));
+        const client = createTextClient({ modelId: 'deepseek-v4-flash', apiKey: 'test-key', fetcher });
+
+        const consume = async () => {
+            for await (const chunk of client.streamArtifact(brief, direction, [], new AbortController().signal)) {
+                // The final provider event determines whether the draft is complete.
+                void chunk;
+            }
+        };
+
+        await expect(consume()).rejects.toThrow(/token limit/i);
     });
 
     it('uses Anthropic browser headers without leaking the key into the URL', async () => {

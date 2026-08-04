@@ -73,4 +73,11 @@ describe('artifact validation', () => {
         expect(normalized).toContain('<title>Notes</title>');
         expect(normalized).toContain('<main><h1>Notes</h1></main>');
     });
+
+    it('rejects a truncated generated document when completion is required', () => {
+        const truncated = '<!doctype html><html lang="en"><head><title>Draft</title></head><body><main><h1>Draft';
+
+        expect(normalizeArtifactHtml(truncated, 'Draft', { requireComplete: true })).toBe('');
+        expect(normalizeArtifactHtml(completeHtml, 'Trail planner', { requireComplete: true })).toContain('</html>');
+    });
 });

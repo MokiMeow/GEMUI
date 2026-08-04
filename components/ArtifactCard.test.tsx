@@ -81,6 +81,25 @@ describe('ArtifactCard preview safety', () => {
 });
 
 describe('ArtifactCard recovery', () => {
+    it('lets the user regenerate a completed direction from its card', async () => {
+        const onRetry = vi.fn();
+        render(<ArtifactCard
+            artifact={{
+                id: 'complete-artifact',
+                styleName: 'Editorial',
+                html: '<!doctype html><html><body><main>Complete</main></body></html>',
+                status: 'complete',
+            }}
+            artifactIndex={0}
+            isFocused={false}
+            onFocusIndex={vi.fn()}
+            onRetry={onRetry}
+        />);
+
+        fireEvent.click(screen.getByRole('button', { name: 'Regenerate Editorial direction' }));
+        expect(onRetry).toHaveBeenCalledWith('complete-artifact');
+    });
+
     it('explains a failed partial draft and retries only that direction', async () => {
         const onRetry = vi.fn();
         render(<ArtifactCard
@@ -102,5 +121,36 @@ describe('ArtifactCard recovery', () => {
         expect(screen.getByText('Partial draft preserved')).toBeInTheDocument();
         fireEvent.click(screen.getByRole('button', { name: 'Retry this direction' }));
         expect(onRetry).toHaveBeenCalledWith('failed-artifact');
+    });
+});
+
+describe('ArtifactCard responsive status', () => {
+    it('stays quiet when the preview fits and only surfaces real overflow', () => {
+        render(<ArtifactCard
+            artifact={{
+                id: 'responsive-artifact',
+                styleName: 'Workspace',
+                html: '<!doctype html><html><body><main>Complete</main></body></html>',
+                status: 'complete',
+            }}
+            artifactIndex={0}
+            isFocused
+            onFocusIndex={vi.fn()}
+            onRepairResponsive={vi.fn()}
+        />);
+        const frame = screen.getByTitle('responsive-artifact') as HTMLIFrameElement;
+
+        fireEvent(window, new MessageEvent('message', {
+            source: frame.contentWindow,
+            data: { type: 'gemui:preview-metrics', artifactId: 'responsive-artifact', overflowX: 0 },
+        }));
+        expect(screen.queryByText('Fits viewport')).not.toBeInTheDocument();
+
+        fireEvent(window, new MessageEvent('message', {
+            source: frame.contentWindow,
+            data: { type: 'gemui:preview-metrics', artifactId: 'responsive-artifact', overflowX: 24 },
+        }));
+        expect(screen.getByText('Layout overflow 24px')).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Fix overflow' })).toBeInTheDocument();
     });
 });

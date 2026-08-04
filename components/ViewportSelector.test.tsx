@@ -4,14 +4,18 @@ import { describe, expect, it, vi } from 'vitest';
 import { ViewportSelector } from './ViewportSelector';
 
 describe('ViewportSelector', () => {
-    it('announces dimensions and changes the active viewport', async () => {
+    it('opens viewport choices from one icon action', async () => {
         const user = userEvent.setup();
         const onChange = vi.fn();
         render(<ViewportSelector value="laptop" onChange={onChange} />);
 
-        const mobile = screen.getByRole('radio', { name: /mobile.*390.*844/i });
-        expect(screen.getByRole('radio', { name: /laptop.*1280.*800/i })).toBeChecked();
-        await user.click(mobile);
+        const trigger = screen.getByRole('button', { name: 'Preview size: Laptop 1280 by 800' });
+        expect(screen.queryByRole('menu', { name: 'Preview sizes' })).not.toBeInTheDocument();
+        await user.click(trigger);
+        const menu = screen.getByRole('menu', { name: 'Preview sizes' });
+        expect(menu).toBeInTheDocument();
+        await user.click(screen.getByRole('menuitemradio', { name: 'Mobile 390 by 844' }));
         expect(onChange).toHaveBeenCalledWith('mobile');
+        expect(menu).not.toBeInTheDocument();
     });
 });
