@@ -113,6 +113,34 @@ describe('provider text client', () => {
         });
     });
 
+    it('accepts a provider operations envelope and sends the exact visual edit JSON contract', async () => {
+        const operation = { type: 'setStyle', id: 'node-1', style: { 'font-size': '40px' } };
+        const fetcher = vi.fn().mockResolvedValue(jsonResponse({
+            choices: [{ message: { content: JSON.stringify({ operations: [operation] }) } }],
+        }));
+        const client = createTextClient({ modelId: 'deepseek-v4-flash', apiKey: 'test-key', fetcher });
+
+        const result = await client.editArtifact({
+            selectedId: 'node-1',
+            selectedOuterHtml: '<h1 data-flashui-id="node-1">Heading</h1>',
+            selectedComputedStyles: { fontSize: '54px' },
+            currentHtml: '<!doctype html><html><body><h1 data-flashui-id="node-1">Heading</h1></body></html>',
+            projectPrompt: 'Create a calm dashboard',
+            direction,
+            memory: [],
+            instruction: 'Make the heading quieter',
+        }, new AbortController().signal);
+
+        expect(result).toEqual({ ops: [operation] });
+        const request = JSON.parse(String(fetcher.mock.calls[0][1]?.body));
+        const providerPrompt = request.messages[1].content as string;
+        expect(providerPrompt).toContain('{"ops":[');
+        expect(providerPrompt).toContain('{"type":"setText"');
+        expect(providerPrompt).toContain('{"type":"replaceOuterHTML"');
+        expect(providerPrompt).toContain('{"type":"delete"');
+        expect(providerPrompt).toContain('background-color');
+    });
+
     it('explains that Gemini Pro has no free API quota instead of calling every 429 temporary', async () => {
         const fetcher = vi.fn().mockResolvedValue(new Response(JSON.stringify({
             error: {

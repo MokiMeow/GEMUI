@@ -80,5 +80,36 @@ describe('Gemini structured response parsers', () => {
       parseVisualEdit({ ops: [{ type: 'runScript', id: 'hero', code: 'alert(1)' }] }),
     ).toThrow('visual edit operation');
   });
+
+  it('normalizes safe visual edit envelopes used by different providers', () => {
+    const operation = { type: 'setText', id: 'hero', text: 'Updated heading' };
+
+    expect(parseVisualEdit([operation])).toEqual({ ops: [operation] });
+    expect(parseVisualEdit({ operations: [operation] })).toEqual({ ops: [operation] });
+    expect(parseVisualEdit({ result: { ops: [operation] } })).toEqual({ ops: [operation] });
+    expect(parseVisualEdit(operation)).toEqual({ ops: [operation] });
+  });
+
+  it('explains when structured JSON has no usable selected-element operation', () => {
+    expect(() => parseVisualEdit({ message: 'I changed the design' })).toThrow(
+      /without usable edit operations/i,
+    );
+  });
+
+  it('normalizes safe camel-case style keys that models copy from computed styles', () => {
+    expect(parseVisualEdit({
+      ops: [{
+        type: 'setStyle',
+        id: 'hero',
+        style: { fontSize: '40px', backgroundColor: '#111111', borderRadius: '12px' },
+      }],
+    })).toEqual({
+      ops: [{
+        type: 'setStyle',
+        id: 'hero',
+        style: { 'font-size': '40px', 'background-color': '#111111', 'border-radius': '12px' },
+      }],
+    });
+  });
 });
 
