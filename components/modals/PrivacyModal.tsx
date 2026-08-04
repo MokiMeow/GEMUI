@@ -45,8 +45,8 @@ export const PrivacyModal: React.FC<PrivacyModalProps> = ({ isOpen, onAccept }) 
                             <span>Your prompts go directly to Google's Gemini API - no middleman servers.</span>
                         </li>
                         <li>
-                            <strong>No tracking or analytics</strong>
-                            <span>We don't use cookies or track your activity.</span>
+                            <strong>No GEMUI tracking</strong>
+                            <span>GEMUI does not use analytics or tracking cookies. Requests you generate are sent directly to Google Gemini.</span>
                         </li>
                         <li>
                             <strong>Clear anytime</strong>
