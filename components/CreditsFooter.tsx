@@ -10,13 +10,8 @@ export const CreditsFooter: React.FC = () => {
             <a href="https://smohith.vercel.app/" target="_blank" rel="noreferrer" className="credits-link">
                 By Mohith
             </a>
-            <span className="credits-divider">·</span>
-            <a href="https://x.com/ammaar" target="_blank" rel="noreferrer" className="credits-link">
-                Credits to Ammaar
-            </a>
         </div>
     );
 };
 
 export default CreditsFooter;
-

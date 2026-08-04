@@ -676,6 +676,7 @@
 }
 
 .remember-me-label {
+    position: relative;
     display: flex;
     align-items: center;
     gap: 10px;
@@ -686,10 +687,53 @@
 }
 
 .remember-me-label input[type="checkbox"] {
-    width: 16px;
-    height: 16px;
-    accent-color: var(--accent-blue);
+    position: absolute;
+    width: 18px;
+    height: 18px;
+    margin: 0;
+    opacity: 0;
     cursor: pointer;
+}
+
+.remember-checkbox {
+    display: grid;
+    place-items: center;
+    width: 18px;
+    height: 18px;
+    flex: 0 0 18px;
+    color: #0a0a0b;
+    background: #111113;
+    border: 1px solid #6a6a72;
+    border-radius: 5px;
+    pointer-events: none;
+}
+
+.remember-checkbox svg {
+    width: 12px;
+    height: 12px;
+    opacity: 0;
+    transform: scale(0.7);
+}
+
+.remember-me-label input[type="checkbox"]:checked + .remember-checkbox {
+    background: #f4f4f5;
+    border-color: #f4f4f5;
+}
+
+.remember-me-label input[type="checkbox"]:checked + .remember-checkbox svg {
+    opacity: 1;
+    transform: scale(1);
+}
+
+.remember-me-label input[type="checkbox"]:focus-visible + .remember-checkbox {
+    outline: 2px solid rgba(255, 255, 255, 0.95);
+    outline-offset: 3px;
+    box-shadow: 0 0 0 5px rgba(255, 255, 255, 0.14);
+}
+
+.remember-me-label input[type="checkbox"]:disabled + .remember-checkbox {
+    opacity: 0.55;
+    cursor: not-allowed;
 }
 
 .remember-me-label:hover {

@@ -1,7 +1,7 @@
 /**
  * Flash UI - Main Application Component
  * @license SPDX-License-Identifier: Apache-2.0
- * Created by Mohith | Original concept by Ammaar
+ * Created by Mohith
  */
 
 import React, { useState, useCallback, useEffect, useRef } from 'react';

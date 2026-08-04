@@ -25,7 +25,11 @@ export const ViewportSelector = ({ value, onChange, disabled = false }: {
             if (!rootRef.current?.contains(event.target as Node)) setIsOpen(false);
         };
         const onKeyDown = (event: KeyboardEvent) => {
-            if (event.key === 'Escape') setIsOpen(false);
+            if (event.key === 'Escape') {
+                event.preventDefault();
+                event.stopPropagation();
+                setIsOpen(false);
+            }
         };
         document.addEventListener('pointerdown', onPointerDown);
         document.addEventListener('keydown', onKeyDown);

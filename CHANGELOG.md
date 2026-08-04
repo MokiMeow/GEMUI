@@ -2,6 +2,16 @@
 
 ## 2026-08-04
 
+### Provider controls and responsive coverage
+
+- Replaced the browser-dependent provider storage checkbox with a clear,
+  high-contrast checked state that remains visible on mobile browsers.
+- Removed the secondary public credit so the footer identifies Mohith only.
+- Kept Escape inside the viewport selector from closing the focused design.
+- Added phone, tablet, and laptop coverage for every primary panel, including
+  provider keys, History, Images, model and theme pickers, focused previews,
+  Export, and Visual Edit.
+
 ### Mobile viewport and theme feedback
 
 - Sized the application against the dynamic browser viewport so Android and
