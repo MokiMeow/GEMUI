@@ -59,13 +59,15 @@ export const Header: React.FC<HeaderProps> = ({
             </div>
             {showApiKeyButton && (
                 <div className="header-right">
-                    <button
-                        className={`header-btn ${hasApiKey ? 'has-key' : 'needs-key'}`}
-                        onClick={onOpenApiKeyModal}
-                        aria-label={hasApiKey ? 'API Key configured' : 'Add API Key'}
-                    >
-                        <KeyIcon />
-                    </button>
+                    <Tooltip text={hasApiKey ? 'Manage provider keys' : 'Add provider key'} position="bottom">
+                        <button
+                            className={`header-btn ${hasApiKey ? 'has-key' : 'needs-key'}`}
+                            onClick={onOpenApiKeyModal}
+                            aria-label={hasApiKey ? 'API Key configured' : 'Add API Key'}
+                        >
+                            <KeyIcon />
+                        </button>
+                    </Tooltip>
                 </div>
             )}
         </div>

@@ -175,6 +175,24 @@ test('keeps long prompts readable and uses restrained composer controls', async 
     await prepareApp(page);
     await page.goto('/');
 
+    const assertTooltipBelowAndInsideViewport = async (buttonName: string | RegExp) => {
+        const button = page.getByRole('button', { name: buttonName });
+        await button.hover();
+        const tooltip = page.getByRole('tooltip');
+        await expect(tooltip).toBeVisible();
+        const [buttonBox, tooltipBox] = await Promise.all([button.boundingBox(), tooltip.boundingBox()]);
+        expect(buttonBox).not.toBeNull();
+        expect(tooltipBox).not.toBeNull();
+        expect(tooltipBox?.y || 0).toBeGreaterThanOrEqual((buttonBox?.y || 0) + (buttonBox?.height || 0));
+        expect(tooltipBox?.x || 0).toBeGreaterThanOrEqual(8);
+        expect((tooltipBox?.x || 0) + (tooltipBox?.width || 0)).toBeLessThanOrEqual(1432);
+        await page.mouse.move(720, 400);
+        await expect(tooltip).toBeHidden();
+    };
+
+    await assertTooltipBelowAndInsideViewport('New design');
+    await assertTooltipBelowAndInsideViewport(/API Key configured/i);
+
     const prompt = page.getByRole('textbox', { name: 'Describe the interface to generate' });
     expect(await prompt.evaluate((element) => element.tagName)).toBe('TEXTAREA');
     await prompt.fill('Create a calm portfolio dashboard with a detailed holdings table, clear risk indicators, a compact watchlist, and responsive navigation that remains easy to scan on a laptop.');
@@ -212,6 +230,42 @@ test('keeps long prompts readable and uses restrained composer controls', async 
     await expect(modelField.getByRole('radio', { name: /GPT Image 2/i })).toBeVisible();
     const drawerAccessibility = await new AxeBuilder({ page }).include('.drawer-content').analyze();
     expect(drawerAccessibility.violations.filter((violation) => violation.impact === 'serious' || violation.impact === 'critical')).toEqual([]);
+});
+
+test('keeps design-action labels on screen and presents a clear visual editor', async ({ page }) => {
+    await prepareApp(page);
+    await page.goto('/');
+
+    await page.getByRole('textbox', { name: 'Describe the interface to generate' }).fill('A calm project planning workspace');
+    await page.getByRole('button', { name: 'Send prompt' }).click();
+    await page.getByRole('button', { name: 'Open Editorial narrative design' }).click();
+
+    const moreActions = page.locator('.action-menu').getByRole('button', { name: 'More actions' });
+    await moreActions.hover();
+    const moreTooltip = page.getByRole('tooltip', { name: 'More actions' });
+    await expect(moreTooltip).toBeVisible();
+    const [actionBox, tooltipBox] = await Promise.all([moreActions.boundingBox(), moreTooltip.boundingBox()]);
+    expect(tooltipBox?.y || 0).toBeGreaterThanOrEqual((actionBox?.y || 0) + (actionBox?.height || 0));
+    expect((tooltipBox?.x || 0) + (tooltipBox?.width || 0)).toBeLessThanOrEqual(1432);
+    await page.mouse.move(720, 400);
+
+    await page.locator('.action-menu').getByRole('button', { name: 'Visual edit' }).click();
+    const visualPanel = page.getByRole('complementary', { name: 'Visual edit panel' });
+    await expect(visualPanel).toBeVisible();
+    await expect(visualPanel.getByText('Choose an element in the preview')).toBeVisible();
+    await expect(visualPanel.getByRole('button', { name: 'Show outlines' })).toBeVisible();
+    await expect(visualPanel.getByText('Quick Actions')).toHaveCount(0);
+    await expect(visualPanel.getByText('Spacing', { exact: true })).toHaveCount(0);
+
+    await page.frameLocator('.artifact-card.focused iframe').getByRole('heading', { name: 'Calm project workspace' }).click();
+    await expect(visualPanel.getByText('<h1>')).toBeVisible();
+    await expect(visualPanel.getByRole('textbox', { name: 'Text', exact: true })).toHaveValue('Calm project workspace');
+    await expect(visualPanel.getByRole('button', { name: 'Apply appearance' })).toBeVisible();
+    await expect(visualPanel.getByRole('textbox', { name: 'Describe one change' })).toBeVisible();
+    await expect(visualPanel.getByRole('button', { name: 'Delete selected element' })).toBeVisible();
+
+    const visualAccessibility = await new AxeBuilder({ page }).include('.visual-sidebar').analyze();
+    expect(visualAccessibility.violations.filter((violation) => violation.impact === 'serious' || violation.impact === 'critical')).toEqual([]);
 });
 
 test('opens a clean share without editor chrome, prompt, or a close control', async ({ page }) => {

@@ -2,6 +2,15 @@
 
 ## 2026-08-04
 
+### Visual editor and icon labels
+
+- Made icon tooltips open below their controls and clamp inside the viewport at
+  both screen edges.
+- Reorganized Visual Edit into Selection, Editor tools, Content, Appearance,
+  and AI adjustment without removing existing editing capabilities.
+- Replaced the unexplained X-ray label with Show outlines and added clearer
+  selection guidance, opacity feedback, and action copy.
+
 ### Composer and image workflow cleanup
 
 - Replaced the crowded one-line prompt pill with a multiline, auto-growing
