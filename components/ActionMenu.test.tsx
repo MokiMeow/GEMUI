@@ -1,0 +1,30 @@
+import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it, vi } from 'vitest';
+import { ActionMenu } from './ActionMenu';
+
+describe('ActionMenu', () => {
+    it('opens the labeled export sheet without presenting conversions as direct exports', async () => {
+        const user = userEvent.setup();
+        const onOpenExport = vi.fn();
+        render(<ActionMenu
+            isVisualMode={false}
+            showStyleChips={false}
+            isFavorite={false}
+            moreDropdownOpen={false}
+            onGridView={vi.fn()}
+            onToggleVisualMode={vi.fn()}
+            onToggleStyleChips={vi.fn()}
+            onToggleFavorite={vi.fn()}
+            onOpenExport={onOpenExport}
+            onToggleMoreDropdown={vi.fn()}
+            onGenerateVariations={vi.fn()}
+            onShowCode={vi.fn()}
+            onShowInspect={vi.fn()}
+        />);
+
+        expect(screen.queryByText(/copy as react/i)).not.toBeInTheDocument();
+        await user.click(screen.getByRole('button', { name: 'Open export options' }));
+        expect(onOpenExport).toHaveBeenCalledOnce();
+    });
+});

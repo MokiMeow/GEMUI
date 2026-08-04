@@ -12,6 +12,7 @@ describe('ExportSheet', () => {
             onOpenCodeSandbox={vi.fn()}
             onOpenStackBlitz={vi.fn()}
             onDownloadTokens={vi.fn()}
+            onShareLink={vi.fn()}
             onExperimentalExport={vi.fn()}
         />);
 

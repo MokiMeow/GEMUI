@@ -513,3 +513,20 @@
     min-height: 34px;
     text-transform: capitalize;
 }
+
+.export-conversion-warnings {
+    padding: 10px 12px;
+    color: var(--text-secondary);
+    background: rgba(245, 158, 11, 0.08);
+    border: 1px solid rgba(245, 158, 11, 0.25);
+    border-radius: var(--radius-sm);
+    font-size: 11px;
+    line-height: 1.45;
+}
+
+.export-conversion-warnings ul {
+    display: grid;
+    gap: 4px;
+    padding-left: 18px;
+    margin: 7px 0 0;
+}

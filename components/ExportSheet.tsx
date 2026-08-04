@@ -8,10 +8,12 @@ interface ExportSheetProps {
     onOpenCodeSandbox: () => void;
     onOpenStackBlitz: () => void;
     onDownloadTokens: () => void;
+    onShareLink: () => void;
     onExperimentalExport: (id: ExperimentalExportId) => void;
+    warnings?: string[];
 }
 
-export const ExportSheet = ({ disabled, onDownloadHtml, onDownloadZip, onDownloadPng, onOpenCodeSandbox, onOpenStackBlitz, onDownloadTokens, onExperimentalExport }: ExportSheetProps) => (
+export const ExportSheet = ({ disabled, onDownloadHtml, onDownloadZip, onDownloadPng, onOpenCodeSandbox, onOpenStackBlitz, onDownloadTokens, onShareLink, onExperimentalExport, warnings = [] }: ExportSheetProps) => (
     <div className="export-sheet">
         <section>
             <h3>Trusted exports</h3>
@@ -23,6 +25,7 @@ export const ExportSheet = ({ disabled, onDownloadHtml, onDownloadZip, onDownloa
                 <button disabled={disabled} onClick={onOpenCodeSandbox}>Open CodeSandbox</button>
                 <button disabled={disabled} onClick={onOpenStackBlitz}>Open StackBlitz</button>
                 <button disabled={disabled} onClick={onDownloadTokens}>Download tokens</button>
+                <button disabled={disabled} onClick={onShareLink}>Create share link</button>
             </div>
         </section>
         <section>
@@ -33,6 +36,12 @@ export const ExportSheet = ({ disabled, onDownloadHtml, onDownloadZip, onDownloa
                     <button key={id} disabled={disabled} onClick={() => onExperimentalExport(id)}>{id}</button>
                 ))}
             </div>
+            {warnings.length > 0 && (
+                <div className="export-conversion-warnings" role="status">
+                    <strong>Conversion warnings</strong>
+                    <ul>{warnings.map((warning) => <li key={warning}>{warning}</li>)}</ul>
+                </div>
+            )}
         </section>
     </div>
 );

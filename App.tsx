@@ -44,7 +44,7 @@ import { downloadHtml, downloadTextFile, copyToClipboard, downloadBatchAsZip } f
 import { validateOutgoingMessage, validateIncomingMessage, isValidIframeMessageSource, isValidIframeOrigin, sanitizeSelectionPayload, sanitizeExportTreePayload } from './utils/iframeSecurity';
 import { convertToReact, convertToVue, convertToTailwind, convertToShadcn, convertToMUI, convertToChakra, openInCodeSandbox, openInStackBlitz } from './utils/convert';
 import { generateShareUrl, parseSharedDesignFromUrl, clearShareFromUrl } from './utils/share';
-import { formatTokensAsCss, formatTokensAsJson, downloadTokensAsCss, downloadTokensAsJson } from './utils/designSystem';
+import { downloadTokensAsJson } from './utils/designSystem';
 import { analyzeArtifactHtml } from './artifactTools';
 
 // Components
@@ -187,7 +187,6 @@ export default function App() {
     const [selectedTheme, setSelectedTheme] = useState<ThemePreset>(THEME_PRESETS[0]);
     const [themeDropdownOpen, setThemeDropdownOpen] = useState<boolean>(false);
     const [showStyleChips, setShowStyleChips] = useState<boolean>(false);
-    const [exportDropdownOpen, setExportDropdownOpen] = useState<boolean>(false);
     const [dropdownOpen, setDropdownOpen] = useState<boolean>(false);
     const [showShortcutsModal, setShowShortcutsModal] = useState<boolean>(false);
     const [previewImage, setPreviewImage] = useState<{ dataUrl: string; name: string } | null>(null);
@@ -217,6 +216,7 @@ export default function App() {
     const [favoritesOnly, setFavoritesOnly] = useState<boolean>(false);
     const [pendingFigmaExport, setPendingFigmaExport] = useState<boolean>(false);
     const [sharePreview, setSharePreview] = useState<{ html: string; prompt: string; styleName: string } | null>(null);
+    const [experimentalExportWarnings, setExperimentalExportWarnings] = useState<string[]>([]);
 
     // Image generation (Gemini Image models)
     const [imageGenPrompt, setImageGenPrompt] = useState<string>('');
@@ -404,7 +404,7 @@ export default function App() {
         drawerIsOpen: drawerState.isOpen,
         dropdownOpen,
         themeDropdownOpen,
-        exportDropdownOpen,
+        exportDropdownOpen: false,
         focusedArtifactIndex,
         onCloseDrawer: () => setDrawerState((s) => ({ ...s, isOpen: false })),
         onCloseDropdown: () => setDropdownOpen(false),
@@ -421,10 +421,10 @@ export default function App() {
     useOutsideClickClose({
         dropdownOpen,
         themeDropdownOpen,
-        exportDropdownOpen,
+        exportDropdownOpen: false,
         closeDropdown: () => setDropdownOpen(false),
         closeThemeDropdown: () => setThemeDropdownOpen(false),
-        closeExportDropdown: () => setExportDropdownOpen(false),
+        closeExportDropdown: () => undefined,
     });
 
     // Reference image handlers
@@ -1080,7 +1080,6 @@ export default function App() {
         setReferenceImages([]);
         setShowStyleChips(false);
         setDropdownOpen(false);
-        setExportDropdownOpen(false);
         setThemeDropdownOpen(false);
         setDrawerState((s) => ({ ...s, isOpen: false }));
         setTimeout(() => inputRef.current?.focus(), 100);
@@ -1376,6 +1375,14 @@ export default function App() {
                             downloadTokensAsJson(analyzeArtifactHtml(focusedArtifact.html).tokens);
                             showToast('Design tokens downloaded');
                         }}
+                        onShareLink={() => {
+                            if (!focusedArtifact || !currentSession) return;
+                            setSharePreview({
+                                html: focusedArtifact.html,
+                                prompt: currentSession.prompt,
+                                styleName: focusedArtifact.styleName,
+                            });
+                        }}
                         onExperimentalExport={(id) => {
                             if (!focusedArtifact) return;
                             const converters = {
@@ -1386,8 +1393,11 @@ export default function App() {
                                 mui: convertToMUI,
                                 chakra: convertToChakra,
                             };
-                            void copyText(converters[id](focusedArtifact.html), `Experimental ${id} export copied`);
+                            const result = converters[id](focusedArtifact.html);
+                            setExperimentalExportWarnings(result.warnings);
+                            void copyText(result.code, `Experimental ${id} export copied; review ${result.warnings.length} warning(s)`);
                         }}
+                        warnings={experimentalExportWarnings}
                     />
                 )}
 
@@ -1553,119 +1563,15 @@ export default function App() {
                         isVisualMode={mode === 'visual'}
                         showStyleChips={showStyleChips}
                         isFavorite={isFocusedFavorite}
-                        exportDropdownOpen={exportDropdownOpen}
                         moreDropdownOpen={dropdownOpen}
                         onGridView={() => setFocusedArtifactIndex(null)}
                         onToggleVisualMode={() => mode === 'visual' ? setMode('chat') : handleEnterVisualMode()}
                         onToggleStyleChips={() => setShowStyleChips(!showStyleChips)}
                         onToggleFavorite={toggleFavorite}
-                        onToggleExportDropdown={() => {
-                            setExportDropdownOpen(false);
+                        onOpenExport={() => {
                             setDrawerState({ isOpen: true, mode: 'export', title: 'Export', data: null });
                         }}
                         onToggleMoreDropdown={() => setDropdownOpen(!dropdownOpen)}
-                        onCopyHtml={() => {
-                            if (focusedArtifact) copyText(focusedArtifact.html, 'HTML copied');
-                            setExportDropdownOpen(false);
-                        }}
-                        onCopyReact={() => {
-                            if (focusedArtifact) copyText(convertToReact(focusedArtifact.html), 'React component copied');
-                            setExportDropdownOpen(false);
-                        }}
-                        onCopyVue={() => {
-                            if (focusedArtifact) copyText(convertToVue(focusedArtifact.html), 'Vue component copied');
-                            setExportDropdownOpen(false);
-                        }}
-                        onCopyTailwind={() => {
-                            if (focusedArtifact) copyText(convertToTailwind(focusedArtifact.html), 'Tailwind code copied');
-                            setExportDropdownOpen(false);
-                        }}
-                        onCopyShadcn={() => {
-                            if (focusedArtifact) copyText(convertToShadcn(focusedArtifact.html), 'shadcn/ui component copied');
-                            setExportDropdownOpen(false);
-                        }}
-                        onCopyMUI={() => {
-                            if (focusedArtifact) copyText(convertToMUI(focusedArtifact.html), 'Material UI component copied');
-                            setExportDropdownOpen(false);
-                        }}
-                        onCopyChakra={() => {
-                            if (focusedArtifact) copyText(convertToChakra(focusedArtifact.html), 'Chakra UI component copied');
-                            setExportDropdownOpen(false);
-                        }}
-                        onDownloadHtml={() => {
-                            if (focusedArtifact) downloadHtml('flash-ui-export.html', focusedArtifact.html);
-                            setExportDropdownOpen(false);
-                        }}
-                        onOpenCodeSandbox={() => {
-                            if (focusedArtifact) {
-                                openInCodeSandbox(focusedArtifact.html);
-                                showToast('Opening CodeSandbox...');
-                            }
-                            setExportDropdownOpen(false);
-                        }}
-                        onOpenStackBlitz={() => {
-                            if (focusedArtifact) {
-                                openInStackBlitz(focusedArtifact.html);
-                                showToast('Opening StackBlitz...');
-                            }
-                            setExportDropdownOpen(false);
-                        }}
-                        onShareLink={() => {
-                            if (focusedArtifact && currentSession) {
-                                setExportDropdownOpen(false);
-                                setSharePreview({
-                                    html: focusedArtifact.html,
-                                    prompt: currentSession.prompt,
-                                    styleName: focusedArtifact.styleName
-                                });
-                            } else {
-                                setExportDropdownOpen(false);
-                            }
-                        }}
-                        onDownloadTokensCss={() => {
-                            if (focusedArtifact) {
-                                const analysis = analyzeArtifactHtml(focusedArtifact.html);
-                                downloadTokensAsCss(analysis.tokens);
-                                showToast('Design tokens downloaded');
-                            }
-                            setExportDropdownOpen(false);
-                        }}
-                        onDownloadTokensJson={() => {
-                            if (focusedArtifact) {
-                                const analysis = analyzeArtifactHtml(focusedArtifact.html);
-                                downloadTokensAsJson(analysis.tokens);
-                                showToast('Design tokens downloaded');
-                            }
-                            setExportDropdownOpen(false);
-                        }}
-                        onCopyTokensCss={() => {
-                            if (focusedArtifact) {
-                                const analysis = analyzeArtifactHtml(focusedArtifact.html);
-                                copyText(formatTokensAsCss(analysis.tokens), 'CSS tokens copied');
-                            }
-                            setExportDropdownOpen(false);
-                        }}
-                        onCopyTokensJson={() => {
-                            if (focusedArtifact) {
-                                const analysis = analyzeArtifactHtml(focusedArtifact.html);
-                                copyText(formatTokensAsJson(analysis.tokens), 'JSON tokens copied');
-                            }
-                            setExportDropdownOpen(false);
-                        }}
-                        onDownloadAllAsZip={async () => {
-                            if (currentSession && currentSession.artifacts.length > 0) {
-                                try {
-                                    await downloadBatchAsZip(
-                                        currentSession.artifacts.filter((artifact) => artifact.status === 'complete' && artifact.html),
-                                        currentSession.prompt,
-                                    );
-                                    showToast('ZIP downloaded');
-                                } catch {
-                                    showToast('Failed to create ZIP');
-                                }
-                            }
-                            setExportDropdownOpen(false);
-                        }}
                         onGenerateVariations={() => { handleGenerateVariations(); setDropdownOpen(false); }}
                         onShowCode={() => { handleShowCode(); setDropdownOpen(false); }}
                         onShowInspect={() => { handleShowInspect(); setDropdownOpen(false); }}
