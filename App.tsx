@@ -43,7 +43,7 @@ import { mapWithConcurrency } from './utils/asyncPool';
 import { downloadHtml, downloadTextFile, copyToClipboard, downloadBatchAsZip } from './utils/download';
 import { validateOutgoingMessage, validateIncomingMessage, isValidIframeMessageSource, isValidIframeOrigin, sanitizeSelectionPayload, sanitizeExportTreePayload } from './utils/iframeSecurity';
 import { convertToReact, convertToVue, convertToTailwind, convertToShadcn, convertToMUI, convertToChakra, openInCodeSandbox, openInStackBlitz } from './utils/convert';
-import { generateShareUrl, parseSharedDesignFromUrl, clearShareFromUrl } from './utils/share';
+import { generateShareUrl, parseSharedDesignFromUrl, clearShareFromUrl, hasShareInUrl } from './utils/share';
 import { downloadTokensAsJson } from './utils/designSystem';
 import { analyzeArtifactHtml } from './artifactTools';
 
@@ -116,6 +116,8 @@ export default function App() {
         currentSessionIndex,
         setCurrentSessionIndex,
         currentSession,
+        isHydrated,
+        persistenceError,
         clearAllSessions,
         deleteSession,
     } = useSessionStorage();
@@ -238,7 +240,7 @@ export default function App() {
     const focusArtifactByIndex = useCallback((index: number) => setFocusedArtifactIndex(index), []);
 
     // Computed values
-    const hasStarted = (sessions.length > 0 && !isNewDesignMode) || isLoading;
+    const hasStarted = !isHydrated || (sessions.length > 0 && !isNewDesignMode) || isLoading;
     const focusedArtifact = focusedArtifactIndex !== null ? currentSession?.artifacts[focusedArtifactIndex] : null;
     const visualEditsEnabled = mode === 'visual' && focusedArtifactIndex !== null;
 
@@ -252,8 +254,16 @@ export default function App() {
     // Focus input on mount
     useEffect(() => { inputRef.current?.focus(); }, []);
 
-    // Load shared design from URL on mount
+    // Match the landing/workspace mode after the asynchronous local project load.
     useEffect(() => {
+        if (!isHydrated) return;
+        const timer = window.setTimeout(() => setIsNewDesignMode(currentSessionIndex === -1), 0);
+        return () => window.clearTimeout(timer);
+    }, [currentSessionIndex, isHydrated]);
+
+    // Load a validated shared design only after local projects have hydrated.
+    useEffect(() => {
+        if (!isHydrated) return;
         const sharedDesign = parseSharedDesignFromUrl();
         if (sharedDesign) {
             const newSession: Session = {
@@ -278,8 +288,8 @@ export default function App() {
             }, 0);
             return () => window.clearTimeout(timer);
         }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, []);
+        if (hasShareInUrl()) showToast('This share link is invalid or too large. The URL was left unchanged.');
+    }, [isHydrated, sessions.length, setCurrentSessionIndex, setSessions, showToast]);
 
     // Cycle placeholders
     useEffect(() => {
@@ -1089,7 +1099,7 @@ export default function App() {
 
     return (
         <>
-            <Toast message={toastMessage} />
+            <Toast message={persistenceError || toastMessage} />
 
             <Header
                 hasStarted={hasStarted}

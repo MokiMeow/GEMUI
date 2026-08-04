@@ -16,4 +16,3 @@ export const PRIVACY_CONSENT_KEY = 'flash-ui:privacy-consent';
 
 // Limits
 export const MAX_SAVED_SESSIONS = 20;
-export const MAX_SAVED_CHARS_PER_ARTIFACT = 150_000;

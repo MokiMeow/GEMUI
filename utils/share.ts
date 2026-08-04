@@ -1,139 +1,69 @@
-/**
- * Share Link utilities for Flash UI
- * Uses compressed URL encoding for sharing designs
- */
-
 import { compressToEncodedURIComponent, decompressFromEncodedURIComponent } from 'lz-string';
 
-const SHARE_VERSION = 1;
+const SHARE_VERSION = 2;
 const MAX_ENCODED_SHARE_LENGTH = 30_000;
-const MAX_DECOMPRESSED_SHARE_LENGTH = 300_000;
-const MAX_HTML_LENGTH = 250_000;
+const MAX_DECOMPRESSED_SHARE_LENGTH = 2_000_000;
+const MAX_HTML_LENGTH = 1_500_000;
 const MAX_PROMPT_LENGTH = 20_000;
 const MAX_STYLE_NAME_LENGTH = 200;
 
-export interface ShareData {
-    prompt: string;
-    html: string;
-    styleName: string;
-    version: number;
-}
+export interface ShareData { prompt: string; html: string; styleName: string; version: number; }
+export interface SharedDesign extends ShareData { timestamp: number; }
 
-export interface SharedDesign extends ShareData {
-    timestamp: number;
-}
-
-/**
- * Minify HTML to reduce URL size
- */
-const minifyHtml = (html: string): string => {
-    return html
-        .replace(/<!--[\s\S]*?-->/g, '')
-        .replace(/\/\*[\s\S]*?\*\//g, '')
-        .replace(/\s+/g, ' ')
-        .replace(/>\s+</g, '><')
-        .trim();
+const assertShareable = ({ html, prompt, styleName }: Omit<ShareData, 'version'>): void => {
+    if (!html || !prompt) throw new Error('A prompt and generated design are required to create a share link.');
+    if (html.length > MAX_HTML_LENGTH || prompt.length > MAX_PROMPT_LENGTH || styleName.length > MAX_STYLE_NAME_LENGTH) {
+        throw new Error('This design is too large for a share link. Download the HTML or ZIP instead.');
+    }
 };
 
-/**
- * Encode for URL
- */
 export const encodeShareData = (data: Omit<ShareData, 'version'>): string => {
-    const payload = JSON.stringify({
+    return compressToEncodedURIComponent(JSON.stringify({
         p: data.prompt,
-        h: minifyHtml(data.html),
+        h: data.html,
         s: data.styleName,
-        v: SHARE_VERSION
-    });
-    return compressToEncodedURIComponent(payload);
+        v: SHARE_VERSION,
+    }));
 };
 
-/**
- * Decode from URL
- */
-export const decodeShareData = (encoded: string): ShareData | null => {
+export const decodeShareData = (encoded: string, expectedVersion: 1 | 2 = 2): ShareData | null => {
     try {
         if (!encoded || encoded.length > MAX_ENCODED_SHARE_LENGTH) return null;
         const json = decompressFromEncodedURIComponent(encoded);
         if (!json || json.length > MAX_DECOMPRESSED_SHARE_LENGTH) return null;
         const raw = JSON.parse(json);
-        if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
-
-        const html = raw.html ?? raw.h;
-        const prompt = raw.prompt ?? raw.p;
-        const styleName = raw.styleName ?? raw.s ?? '';
-        const version = raw.version ?? raw.v ?? SHARE_VERSION;
-
-        if (
-            typeof html !== 'string' ||
-            typeof prompt !== 'string' ||
-            typeof styleName !== 'string' ||
-            typeof version !== 'number' ||
-            version !== SHARE_VERSION ||
-            !html ||
-            !prompt ||
-            html.length > MAX_HTML_LENGTH ||
-            prompt.length > MAX_PROMPT_LENGTH ||
-            styleName.length > MAX_STYLE_NAME_LENGTH
-        ) {
-            return null;
-        }
-
-        const data: ShareData = {
-            html,
-            prompt,
-            styleName,
-            version,
-        };
-        return data;
-    } catch {
-        return null;
-    }
+        const html = raw?.html ?? raw?.h;
+        const prompt = raw?.prompt ?? raw?.p;
+        const styleName = raw?.styleName ?? raw?.s ?? '';
+        const version = raw?.version ?? raw?.v ?? expectedVersion;
+        if (typeof html !== 'string' || typeof prompt !== 'string' || typeof styleName !== 'string' || version !== expectedVersion
+            || !html || !prompt || html.length > MAX_HTML_LENGTH || prompt.length > MAX_PROMPT_LENGTH || styleName.length > MAX_STYLE_NAME_LENGTH) return null;
+        return { html, prompt, styleName, version };
+    } catch { return null; }
 };
 
-/**
- * Generate shareable URL with encoded data
- */
-export const generateShareUrl = (
-    html: string,
-    styleName: string,
-    prompt: string
-): string => {
-    const encoded = encodeShareData({ prompt, html, styleName });
+export const generateShareUrl = (html: string, styleName: string, prompt: string): string => {
+    assertShareable({ html, styleName, prompt });
+    const encoded = encodeShareData({ html, styleName, prompt });
+    if (encoded.length > MAX_ENCODED_SHARE_LENGTH) throw new Error('This design is too large for a share link. Download the HTML or ZIP instead.');
     const url = new URL(window.location.href);
-    url.search = '';
-    url.hash = '';
-    url.searchParams.set('share', encoded);
+    url.searchParams.delete('share');
+    url.hash = `share=v2.${encoded}`;
     return url.toString();
 };
 
-/**
- * Parse shared design from URL on page load
- */
 export const parseSharedDesignFromUrl = (): SharedDesign | null => {
-    const params = new URLSearchParams(window.location.search);
-    const shareParam = params.get('share');
-    if (!shareParam) return null;
-
-    const data = decodeShareData(shareParam);
-    if (!data) return null;
-
-    return { ...data, timestamp: Date.now() };
+    const hashMatch = window.location.hash.match(/^#share=v2\.(.+)$/);
+    const query = new URLSearchParams(window.location.search).get('share');
+    const data = hashMatch ? decodeShareData(hashMatch[1], 2) : query ? decodeShareData(query, 1) : null;
+    return data ? { ...data, timestamp: Date.now() } : null;
 };
 
-/**
- * Clear the share parameter from the URL without reloading
- */
 export const clearShareFromUrl = (): void => {
     const url = new URL(window.location.href);
     url.searchParams.delete('share');
+    if (/^#share=/.test(url.hash)) url.hash = '';
     window.history.replaceState({}, '', url.toString());
 };
 
-/**
- * Check if URL has a share parameter
- */
-export const hasShareInUrl = (): boolean => {
-    const params = new URLSearchParams(window.location.search);
-    return params.has('share');
-};
+export const hasShareInUrl = () => /^#share=/.test(window.location.hash) || new URLSearchParams(window.location.search).has('share');
