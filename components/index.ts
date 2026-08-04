@@ -23,6 +23,7 @@ export { InputOptionsMenu } from './InputOptionsMenu';
 export { AttachmentTray } from './AttachmentTray';
 export { ViewportSelector } from './ViewportSelector';
 export { ExportSheet } from './ExportSheet';
+export { ProjectMemoryPanel } from './ProjectMemoryPanel';
 export type { ExperimentalExportId } from './ExportSheet';
 
 // Modals

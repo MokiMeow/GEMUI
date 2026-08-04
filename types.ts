@@ -23,12 +23,19 @@ export interface Artifact {
   comments?: Array<{ id: string; elementId: string; text: string; timestamp: number }>;
 }
 
+export interface ProjectMemoryEntry {
+  id: string;
+  text: string;
+  timestamp: number;
+}
+
 export interface Session {
     id: string;
     prompt: string;
     timestamp: number;
     artifacts: Artifact[];
     favoriteArtifactIds?: string[];
+    memory?: ProjectMemoryEntry[];
 }
 
 export interface ComponentVariation { name: string; html: string; }

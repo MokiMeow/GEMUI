@@ -83,6 +83,48 @@ describe('provider text client', () => {
         expect(fetcher.mock.calls[0][1]?.headers).toEqual(expect.objectContaining({
             'x-goog-api-client': 'flash-ui/1.0.0',
         }));
+        expect(JSON.parse(String(fetcher.mock.calls[0][1]?.body))).toMatchObject({
+            model: 'gemini-3.6-flash',
+            reasoning_effort: 'low',
+        });
+    });
+
+    it('explains that Gemini Pro has no free API quota instead of calling every 429 temporary', async () => {
+        const fetcher = vi.fn().mockResolvedValue(new Response(JSON.stringify({
+            error: {
+                code: 429,
+                status: 'RESOURCE_EXHAUSTED',
+                message: 'You exceeded your current quota. Please check your plan and billing details.',
+                details: [{
+                    '@type': 'type.googleapis.com/google.rpc.QuotaFailure',
+                    violations: [{
+                        quotaMetric: 'generativelanguage.googleapis.com/generate_content_free_tier_requests',
+                        quotaId: 'GenerateRequestsPerDayPerProjectPerModel-FreeTier',
+                        quotaValue: '0',
+                    }],
+                }],
+            },
+        }), { status: 429, headers: { 'content-type': 'application/json' } }));
+        const client = createTextClient({ modelId: 'gemini-3.1-pro-preview', apiKey: 'test-key', fetcher });
+
+        await expect(client.planDirections(brief, [], new AbortController().signal)).rejects.toThrow(
+            /no free API tier.*enable billing.*Gemini 3\.6 Flash/i,
+        );
+    });
+
+    it('reports a Google quota category instead of claiming an unknown 429 is momentary', async () => {
+        const fetcher = vi.fn().mockResolvedValue(new Response(JSON.stringify({
+            error: {
+                code: 429,
+                status: 'RESOURCE_EXHAUSTED',
+                message: 'Quota exceeded for GenerateContentInputTokensPerModelPerMinute-FreeTier.',
+            },
+        }), { status: 429, headers: { 'content-type': 'application/json' } }));
+        const client = createTextClient({ modelId: 'gemini-3.6-flash', apiKey: 'test-key', fetcher });
+
+        await expect(client.planDirections(brief, [], new AbortController().signal)).rejects.toThrow(
+            /Google quota limit.*RPM, token, daily, or spend.*AI Studio/i,
+        );
     });
 
     it('fails a stream that stops producing data so one direction cannot hang forever', async () => {

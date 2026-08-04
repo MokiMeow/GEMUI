@@ -76,6 +76,17 @@
     text-align: right;
 }
 
+.composer-context {
+    min-width: 0;
+    overflow: hidden;
+    color: #92929b;
+    font-size: 10px;
+    line-height: 1.3;
+    text-align: right;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
 /* Mode Toggle - Icon only */
 .visual-edit-btn {
     display: inline-flex;

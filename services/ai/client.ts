@@ -29,6 +29,7 @@ export interface TextClient {
         references: GeminiReference[];
         currentHtml: string;
         instruction: string;
+        memory?: string[];
     }, signal: AbortSignal): Promise<string>;
     editArtifact(input: {
         selectedId: string;
@@ -90,7 +91,13 @@ const parseJsonText = (value: string): unknown => {
 
 const providerErrorMessage = (model: TextModel, status: number, detail: string): string => {
     if (status === 401 || status === 403) return `${model.label} could not be accessed. Check the ${model.provider} API key and model access.`;
-    if (status === 429) return `${model.label} is rate limited. Wait a moment, then retry this direction.`;
+    if (status === 429 && model.provider === 'google' && model.id === 'gemini-3.1-pro-preview') {
+        return 'Gemini 3.1 Pro has no free API tier. Enable billing for this Google project or switch to Gemini 3.6 Flash.';
+    }
+    if (status === 429 && model.provider === 'google') {
+        return `${model.label} hit a Google quota limit (RPM, token, daily, or spend). Check this project in Google AI Studio, then retry.`;
+    }
+    if (status === 429) return `${model.label} reached the provider quota or rate limit. Check the provider console, then retry.`;
     if (status === 402) return `${model.label} needs available provider credit before it can generate.`;
     if (status >= 500) return `${model.label} is temporarily unavailable. Retry this direction in a moment.`;
     return detail ? `${model.label}: ${detail}` : `${model.label} request failed. Retry this direction.`;
@@ -101,7 +108,8 @@ const readErrorDetail = async (response: Response): Promise<string> => {
         const body = await response.json() as Record<string, unknown>;
         const nested = body.error && typeof body.error === 'object' ? body.error as Record<string, unknown> : null;
         const message = nested?.message ?? body.message ?? body.error;
-        return typeof message === 'string' ? message.slice(0, 300) : '';
+        if (typeof message === 'string') return message.slice(0, 300);
+        return JSON.stringify(nested ?? body).slice(0, 300);
     } catch {
         return '';
     }
@@ -195,7 +203,11 @@ const openAiBody = (model: TextModel, system: string, prompt: string, references
         stream: Boolean(options.stream),
     };
     if (options.json) body.response_format = { type: 'json_object' };
-    if (model.provider === 'openai' || model.provider === 'google') {
+    if (model.provider === 'google') {
+        body.max_completion_tokens = options.stream ? 65_536 : 16_384;
+        body.reasoning_effort = 'low';
+    }
+    if (model.provider === 'openai') {
         body.max_completion_tokens = options.stream ? 65_536 : 16_384;
         body.reasoning_effort = options.stream ? 'low' : 'none';
     }

@@ -24,10 +24,20 @@ describe('ApiKeyModal', () => {
     it('shows compact provider choices and connection status', () => {
         render(<ApiKeyModal {...baseProps} />);
 
-        expect(screen.getByRole('dialog', { name: 'AI provider keys' })).toBeInTheDocument();
+        expect(screen.getByRole('dialog', { name: 'Connections' })).toBeInTheDocument();
         expect(screen.getByRole('tab', { name: /Gemini, Connected/i })).toHaveAttribute('aria-selected', 'true');
         expect(screen.getByRole('tab', { name: /OpenAI, Not set/i })).toBeInTheDocument();
         expect(screen.getByLabelText('Gemini API key')).toBeInTheDocument();
+        expect(screen.getByRole('link', { name: 'Get Google Gemini key' })).toHaveAttribute('href', 'https://aistudio.google.com/apikey');
+    });
+
+    it('keeps validation feedback in the save action instead of covering the key field', () => {
+        render(<ApiKeyModal {...baseProps} inputValue="test-key" isValidating />);
+
+        const save = screen.getByRole('button', { name: 'Checking Google Gemini access' });
+        expect(save).toHaveAttribute('aria-busy', 'true');
+        expect(screen.getByRole('status')).toHaveTextContent('Checking access directly with Google Gemini');
+        expect(document.querySelector('.api-key-validating')).not.toBeInTheDocument();
     });
 
     it('switches providers without exposing a key in a link', () => {

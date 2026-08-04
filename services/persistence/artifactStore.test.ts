@@ -34,6 +34,22 @@ describe('IndexedDB artifact store', () => {
         expect(JSON.stringify(loaded)).not.toContain('secret-key');
     });
 
+    it('round-trips bounded project memory and gives legacy sessions an empty list', async () => {
+        const store = createArtifactStore({ dbName: `gemui-test-${crypto.randomUUID()}` });
+        const remembered: Session = {
+            ...session('1', '<main>Remembered</main>'),
+            memory: [{ id: 'memory-1', text: ' Keep   the purple sidebar ', timestamp: 4 }],
+        };
+
+        await store.save({ sessions: [remembered, session('2', '<main>Legacy</main>')], currentSessionIndex: 0 });
+        const loaded = await store.load();
+
+        expect(loaded.sessions[0].memory).toEqual([
+            { id: 'memory-1', text: 'Keep the purple sidebar', timestamp: 4 },
+        ]);
+        expect(loaded.sessions[1].memory).toEqual([]);
+    });
+
     it('verifies migration before deleting legacy data and retains invalid legacy data', async () => {
         const validKey = 'flash-ui:sessions:v1';
         const validStore = createArtifactStore({ dbName: `gemui-test-${crypto.randomUUID()}`, legacyKey: validKey });

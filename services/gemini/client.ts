@@ -115,6 +115,7 @@ export interface GeminiClient {
         references: GeminiReference[];
         currentHtml: string;
         instruction: string;
+        memory?: string[];
     }, signal: AbortSignal): Promise<string>;
     editArtifact(input: {
         selectedId: string;

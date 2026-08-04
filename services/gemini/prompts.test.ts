@@ -70,10 +70,14 @@ describe('GEMUI prompt pipeline', () => {
       references,
       currentHtml: html,
       instruction: 'Make the route comparison more compact',
+      memory: ['Keep the field-note typography', 'Retain the route ribbon'],
     });
     expect(request.prompt).toContain(html);
     expect(request.prompt).toContain('preserve content and functional behavior');
     expect(request.prompt).toContain('Make the route comparison more compact');
+    expect(request.prompt).toContain('Keep the field-note typography');
+    expect(request.prompt).toContain('Retain the route ribbon');
+    expect(request.prompt).toContain('Project memory');
   });
 });
 

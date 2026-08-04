@@ -21,6 +21,7 @@ describe('text model catalog', () => {
     it('contains the current curated provider models and prices', () => {
         expect(MODEL_CATALOG_UPDATED_AT).toBe('2026-08-04');
         expect(TEXT_MODELS.map((model) => model.id)).toEqual(expect.arrayContaining([
+            'gemini-3.5-flash-lite',
             'gemini-3.1-pro-preview',
             'gpt-5.6-sol',
             'gpt-5.6-terra',
@@ -33,6 +34,10 @@ describe('text model catalog', () => {
             'kimi-k2.7-code-highspeed',
             'kimi-k3',
         ]));
+        expect(getTextModel('gemini-3.5-flash-lite')).toMatchObject({
+            inputUsdPerMillion: 0.3,
+            outputUsdPerMillion: 2.5,
+        });
         expect(getTextModel('deepseek-v4-flash')).toMatchObject({
             cachedInputUsdPerMillion: 0.0028,
             inputUsdPerMillion: 0.14,
@@ -42,6 +47,21 @@ describe('text model catalog', () => {
             cachedInputUsdPerMillion: 0.3,
             inputUsdPerMillion: 3,
             outputUsdPerMillion: 15,
+        });
+        expect(getTextModel('gpt-5.6-luna')).toMatchObject({
+            cachedInputUsdPerMillion: 0.02,
+            inputUsdPerMillion: 0.2,
+            outputUsdPerMillion: 1.2,
+        });
+        expect(getTextModel('gpt-5.6-terra')).toMatchObject({
+            cachedInputUsdPerMillion: 0.2,
+            inputUsdPerMillion: 2,
+            outputUsdPerMillion: 12,
+        });
+        expect(getTextModel('gpt-5.6-sol')).toMatchObject({
+            cachedInputUsdPerMillion: 0.5,
+            inputUsdPerMillion: 5,
+            outputUsdPerMillion: 30,
         });
     });
 

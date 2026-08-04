@@ -16,6 +16,13 @@ const MoreIcon = () => (
     </svg>
 );
 
+const MemoryIcon = () => (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+        <path d="M7 5.5A2.5 2.5 0 0 1 9.5 3H18v15h-8.5A2.5 2.5 0 0 0 7 20.5z" />
+        <path d="M7 5.5v15M10.5 7H15M10.5 11H15" />
+    </svg>
+);
+
 interface ActionMenuProps {
     viewportControl?: ReactNode;
     isVisualMode: boolean;
@@ -27,6 +34,7 @@ interface ActionMenuProps {
     onToggleStyleChips: () => void;
     onToggleFavorite: () => void;
     onOpenExport: () => void;
+    onOpenMemory: () => void;
     onToggleMoreDropdown: () => void;
     onGenerateVariations: () => void;
     onShowCode: () => void;
@@ -47,6 +55,7 @@ export const ActionMenu = ({
     onToggleStyleChips,
     onToggleFavorite,
     onOpenExport,
+    onOpenMemory,
     onToggleMoreDropdown,
     onGenerateVariations,
     onShowCode,
@@ -65,6 +74,7 @@ export const ActionMenu = ({
                 <button role="menuitem" className="dropdown-item" onClick={() => { onToggleStyleChips(); onToggleMoreDropdown(); }}><SparklesIcon /> {showStyleChips ? 'Hide style modifiers' : 'Style modifiers'}</button>
                 <button role="menuitem" className="dropdown-item" onClick={() => { onToggleFavorite(); onToggleMoreDropdown(); }}><StarIcon filled={isFavorite} /> {isFavorite ? 'Remove favorite' : 'Add favorite'}</button>
                 <button role="menuitem" className="dropdown-item" onClick={() => { onOpenExport(); onToggleMoreDropdown(); }}><DownloadIcon /> Export</button>
+                <button role="menuitem" className="dropdown-item" onClick={() => { onOpenMemory(); onToggleMoreDropdown(); }}><MemoryIcon /> Project memory</button>
                 <div className="dropdown-separator" role="separator" />
                 <button role="menuitem" className="dropdown-item" onClick={onGenerateVariations}><SparklesIcon /> Variations</button>
                 <button role="menuitem" className="dropdown-item" onClick={onShowCode}><CodeIcon /> Source</button>

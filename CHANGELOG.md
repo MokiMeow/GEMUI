@@ -2,6 +2,28 @@
 
 ## 2026-08-04
 
+### Focused follow-ups and project memory
+
+- Changed the focused composer to update the current artifact instead of
+  starting three unrelated directions for every follow-up instruction.
+- Added transparent per-project memory with an eight-entry limit, IndexedDB
+  persistence, individual deletion, and a clear-all control.
+- Moved focused design actions onto the phone header row and removed the
+  unlabeled dark circular overlay from focused previews.
+- Added focused-edit and layout coverage at 320, 360, 390, and 430 CSS pixels.
+
+### Provider diagnostics and current pricing
+
+- Rebuilt Connections as a focused provider rail and key form with a clean,
+  visible save-validation state on desktop and mobile.
+- Correctly explains that Gemini 3.1 Pro has no free API tier, while other
+  Google 429 responses now point to project-level RPM, token, daily, or spend
+  quotas instead of claiming every failure is momentary.
+- Updated Gemini 3 requests to use a supported low reasoning level and added
+  the current low-cost Gemini 3.5 Flash-Lite option.
+- Corrected GPT-5.6 Luna, Terra, and Sol token rates, added cached-input and
+  long-context notes, and linked every provider to its official pricing page.
+
 ### Provider controls and responsive coverage
 
 - Replaced the browser-dependent provider storage checkbox with a clear,
