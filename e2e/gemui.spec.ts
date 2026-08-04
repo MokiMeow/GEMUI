@@ -107,6 +107,9 @@ test('generates three safe directions and exports the selected viewport faithful
     await page.getByRole('menuitemradio', { name: 'Mobile 390 by 844' }).click();
     await expect(page.locator('.artifact-card.focused iframe')).toHaveCSS('width', '390px');
     await expect(page.locator('.artifact-card.focused iframe')).toHaveCSS('height', '844px');
+    await page.getByRole('button', { name: 'Preview size: Mobile 390 by 844' }).click();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.artifact-card.focused')).toHaveCount(1);
 
     const designActions = page.getByRole('navigation', { name: 'Design actions' });
     await expect(designActions.getByRole('button', { name: 'Style modifiers' })).toHaveCount(0);
@@ -242,6 +245,130 @@ test('opens on the landing screen while keeping saved projects in History', asyn
     await expect(page.getByRole('button', { name: 'Open Saved direction design' })).toBeHidden();
     await page.getByRole('button', { name: 'History' }).click();
     await expect(page.getByText('Saved local project')).toBeVisible();
+});
+
+test('keeps the checked provider storage control visibly high contrast', async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 640 });
+    await prepareApp(page);
+    await page.goto('/');
+
+    await page.getByRole('button', { name: /API Key configured/i }).click();
+    const dialog = page.getByRole('dialog', { name: 'AI provider keys' });
+    const checkbox = dialog.getByRole('checkbox', { name: 'Keep this key on this device' });
+    await checkbox.click();
+    await expect(checkbox).toBeChecked();
+
+    const indicator = dialog.locator('.remember-checkbox');
+    await expect(indicator.locator('svg')).toBeVisible();
+    const contrast = await indicator.evaluate((element) => {
+        const parse = (value: string) => value.match(/\d+(?:\.\d+)?/g)?.slice(0, 3).map(Number) || [0, 0, 0];
+        const luminance = (rgb: number[]) => rgb
+            .map((channel) => channel / 255)
+            .map((channel) => channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4)
+            .reduce((sum, channel, index) => sum + channel * [0.2126, 0.7152, 0.0722][index], 0);
+        const style = getComputedStyle(element);
+        const foreground = luminance(parse(style.color));
+        const background = luminance(parse(style.backgroundColor));
+        return (Math.max(foreground, background) + 0.05) / (Math.min(foreground, background) + 0.05);
+    });
+    expect(contrast).toBeGreaterThanOrEqual(4.5);
+});
+
+test('keeps core panels inside phone, tablet, and laptop viewports', async ({ page }) => {
+    const persisted = {
+        sessions: [{
+            id: 'responsive-saved', prompt: 'Responsive saved workspace', timestamp: 1,
+            artifacts: [{ id: 'responsive-artifact', styleName: 'Responsive direction', html: artifactHtml, status: 'complete' }],
+        }],
+        currentSessionIndex: 0,
+    };
+    await prepareApp(page);
+    await page.addInitScript((saved) => {
+        localStorage.setItem('flash-ui:sessions:v1', JSON.stringify(saved));
+    }, persisted);
+    const viewports = [
+        { name: 'phone', width: 360, height: 640 },
+        { name: 'tablet', width: 768, height: 1024 },
+        { name: 'laptop', width: 1280, height: 800 },
+    ];
+
+    for (const viewport of viewports) {
+        await test.step(viewport.name, async () => {
+            await page.setViewportSize(viewport);
+            await page.goto('/');
+
+            const expectInsideViewport = async (locator: ReturnType<typeof page.locator>) => {
+                await expect(locator).toBeVisible();
+                await locator.evaluate(async (element) => {
+                    await Promise.all(element.getAnimations({ subtree: true }).map((animation) => animation.finished));
+                });
+                const box = await locator.boundingBox();
+                expect(box).not.toBeNull();
+                expect(box?.x || 0).toBeGreaterThanOrEqual(0);
+                expect((box?.x || 0) + (box?.width || 0)).toBeLessThanOrEqual(viewport.width);
+                expect(box?.y || 0).toBeGreaterThanOrEqual(0);
+                expect((box?.y || 0) + (box?.height || 0)).toBeLessThanOrEqual(viewport.height);
+                expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(viewport.width);
+            };
+
+            await expectInsideViewport(page.locator('.bottom-bar'));
+
+            await page.getByRole('button', { name: /API Key configured/i }).click();
+            await expectInsideViewport(page.getByRole('dialog', { name: 'AI provider keys' }));
+            await page.getByRole('button', { name: 'Close AI provider keys' }).click();
+
+            await page.getByRole('button', { name: 'History' }).click();
+            await expectInsideViewport(page.locator('.drawer-content'));
+            await page.getByRole('button', { name: 'Close History' }).click();
+
+            await page.getByRole('button', { name: 'Generate images' }).click();
+            await expectInsideViewport(page.locator('.drawer-content'));
+            await page.getByRole('button', { name: 'Close Images' }).click();
+
+            await page.getByRole('button', { name: /Model:/ }).click();
+            await expectInsideViewport(page.getByRole('dialog', { name: 'Choose generation model' }));
+            await page.keyboard.press('Escape');
+
+            const options = page.getByRole('button', { name: /Prompt and theme options/ });
+            await options.click();
+            await expectInsideViewport(page.getByRole('dialog', { name: 'Prompt and theme options' }));
+            await options.click();
+
+            await page.keyboard.press('Control+k');
+            await expectInsideViewport(page.getByRole('dialog', { name: 'Keyboard Shortcuts' }));
+            await page.keyboard.press('Escape');
+
+            await page.getByRole('button', { name: 'History' }).click();
+            await page.locator('.history-item-content').filter({ hasText: 'Responsive saved workspace' }).click();
+            await page.getByRole('button', { name: 'Open Responsive direction design' }).click();
+            const focused = page.locator('.artifact-card.focused');
+            const actions = page.getByRole('navigation', { name: 'Design actions' });
+            const composer = page.locator('.bottom-bar');
+            await expectInsideViewport(focused);
+            await expectInsideViewport(actions);
+            await expectInsideViewport(composer);
+            const [focusedBox, actionsBox, composerBox] = await Promise.all([
+                focused.boundingBox(),
+                actions.boundingBox(),
+                composer.boundingBox(),
+            ]);
+            expect(focusedBox).not.toBeNull();
+            expect(actionsBox).not.toBeNull();
+            expect(composerBox).not.toBeNull();
+            expect(focusedBox?.y || 0).toBeGreaterThanOrEqual((actionsBox?.y || 0) + (actionsBox?.height || 0));
+            expect((focusedBox?.y || 0) + (focusedBox?.height || 0)).toBeLessThanOrEqual((composerBox?.y || 0) - 8);
+
+            await actions.getByRole('button', { name: 'More actions' }).click();
+            await expectInsideViewport(page.getByRole('menu'));
+            await page.getByRole('menuitem', { name: 'Export' }).click();
+            await expectInsideViewport(page.locator('.drawer-content'));
+            await page.getByRole('button', { name: 'Close Export' }).click();
+
+            await actions.getByRole('button', { name: 'Visual edit' }).click();
+            await expectInsideViewport(page.locator('.visual-sidebar.open'));
+            await page.getByRole('button', { name: 'Close visual editor' }).click();
+        });
+    }
 });
 
 test('keeps long prompts readable and uses restrained composer controls', async ({ page }) => {

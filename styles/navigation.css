@@ -223,11 +223,6 @@
     opacity: 1;
 }
 
-.credits-divider {
-    margin: 0 6px;
-    opacity: 0.8;
-}
-
 .credits-link {
     color: var(--text-primary);
     text-decoration: none;

@@ -7,6 +7,12 @@ import React, { useRef } from 'react';
 import { Dialog } from './Dialog';
 import { PROVIDERS, getProvider, type ProviderId } from '../../services/ai/models';
 
+const CheckIcon = () => (
+    <svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
+        <path d="m3.25 8.25 3 3 6.5-6.5" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+);
+
 interface ApiKeyModalProps {
     isOpen: boolean;
     onClose: () => void;
@@ -109,6 +115,7 @@ export const ApiKeyModal: React.FC<ApiKeyModalProps> = ({
                             onChange={(e) => onRememberMeChange(e.target.checked)}
                             disabled={isValidating}
                         />
+                        <span className="remember-checkbox" aria-hidden="true"><CheckIcon /></span>
                         <span>Keep this key on this device</span>
                     </label>
                     <p className="security-notice">
