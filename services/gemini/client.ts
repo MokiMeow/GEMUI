@@ -1,4 +1,5 @@
 import { createGenAI } from '../../utils/genai';
+import { createRequestDeadline } from '../requests/deadline';
 import { getImageModel, TEXT_MODEL, type ImageModelId, type ImageSize } from './models';
 import {
     buildArtifactRequest,
@@ -65,7 +66,7 @@ const publicError = (error: unknown, model: string): GeminiRequestError => {
         ? String((error as { code?: unknown }).code || 'REQUEST_FAILED')
         : 'REQUEST_FAILED';
     const message = rawCode === '429'
-        ? `${model} is temporarily rate limited. Wait a moment and try again.`
+        ? `${model} hit a Gemini quota. This can be the project tier, daily, token, request, or spend limit. Check Google AI Studio, then retry.`
         : rawCode === '401' || rawCode === '403'
             ? `${model} could not be accessed. Check your Gemini API key and model access.`
             : `${model} request failed. Please try again.`;
@@ -128,6 +129,7 @@ export interface GeminiClient {
 export const createGeminiClient = (
     apiKey: string,
     sdkFactory?: GeminiSdkFactory,
+    totalRequestTimeoutMs = 180_000,
 ): GeminiClient => {
     const factory = sdkFactory || (async (key: string) => (
         await createGenAI(key) as unknown as GeminiSdk
@@ -222,21 +224,29 @@ export const createGeminiClient = (
 
         async generateImage(input, signal) {
             const model = getImageModel(input.model);
+            const deadline = createRequestDeadline(signal, totalRequestTimeoutMs, () => new GeminiRequestError(
+                'TOTAL_TIMEOUT',
+                model.id,
+                `${model.label} did not finish within the allowed time. Try again or choose another image model.`,
+            ));
             try {
-                const ai = await sdk();
+                const ai = await deadline.race(sdk());
                 if (!ai.models.generateContent) throw new Error('Gemini generateContent is unavailable');
-                return await ai.models.generateContent({
+                return await deadline.race(ai.models.generateContent({
                     model: model.id,
                     contents: content(input.prompt, input.references || []),
                     config: {
-                        abortSignal: signal,
+                        abortSignal: deadline.signal,
                         responseModalities: ['TEXT', 'IMAGE'],
                         imageConfig: { aspectRatio: input.aspectRatio, imageSize: input.imageSize },
                     },
-                });
+                }));
             } catch (error) {
                 if (signal.aborted) throw error;
+                if (error instanceof GeminiRequestError) throw error;
                 throw publicError(error, model.id);
+            } finally {
+                deadline.cleanup();
             }
         },
     };

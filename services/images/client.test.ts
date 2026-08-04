@@ -37,4 +37,22 @@ describe('OpenAI image client', () => {
             quality: 'low',
         }, new AbortController().signal, fetcher)).rejects.toThrow(/safety system/i);
     });
+
+    it('stops image generation when the provider never finishes', async () => {
+        const fetcher = vi.fn(() => new Promise<Response>(() => {}));
+
+        const outcome = await Promise.race([
+            generateOpenAIImage('key', {
+                prompt: 'A calm editorial dashboard',
+                size: '1024x1024',
+                quality: 'low',
+            }, new AbortController().signal, fetcher, 25).then(
+                () => 'completed',
+                (error: Error) => error.message,
+            ),
+            new Promise<string>((resolve) => setTimeout(() => resolve('still-pending'), 100)),
+        ]);
+
+        expect(outcome).toMatch(/did not finish within the allowed time/i);
+    });
 });

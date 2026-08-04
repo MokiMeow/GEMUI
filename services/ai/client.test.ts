@@ -39,6 +39,30 @@ describe('provider text client', () => {
         expect(outcome).toMatch(/did not start responding/i);
     });
 
+    it('times out when response headers arrive but the JSON body never finishes', async () => {
+        const body = new ReadableStream<Uint8Array>({ start() { /* Provider stalls after headers. */ } });
+        const fetcher = vi.fn().mockResolvedValue(new Response(body, {
+            status: 200,
+            headers: { 'content-type': 'application/json' },
+        }));
+        const client = createTextClient({
+            modelId: 'gemini-3.6-flash',
+            apiKey: 'test-key',
+            fetcher,
+            totalRequestTimeoutMs: 25,
+        });
+
+        const outcome = await Promise.race([
+            client.planDirections(brief, [], new AbortController().signal).then(
+                () => 'completed',
+                (error: Error) => error.message,
+            ),
+            new Promise<string>((resolve) => setTimeout(() => resolve('still-pending'), 100)),
+        ]);
+
+        expect(outcome).toMatch(/did not finish within the allowed time/i);
+    });
+
     it('routes OpenAI-compatible requests to the selected official endpoint', async () => {
         const fetcher = vi.fn().mockResolvedValue(jsonResponse({ choices: [{ message: { content: JSON.stringify(directions) } }] }));
         const client = createTextClient({ modelId: 'deepseek-v4-flash', apiKey: 'test-key', fetcher });
@@ -127,6 +151,18 @@ describe('provider text client', () => {
         );
     });
 
+    it('preserves a provider supplied retry delay instead of inventing a countdown', async () => {
+        const fetcher = vi.fn().mockResolvedValue(new Response(JSON.stringify({
+            error: { code: 429, message: 'Rate limit reached.' },
+        }), {
+            status: 429,
+            headers: { 'content-type': 'application/json', 'retry-after': '17' },
+        }));
+        const client = createTextClient({ modelId: 'claude-sonnet-5', apiKey: 'test-key', fetcher });
+
+        await expect(client.planDirections(brief, [], new AbortController().signal)).rejects.toThrow(/retry in 17 seconds/i);
+    });
+
     it('fails a stream that stops producing data so one direction cannot hang forever', async () => {
         const body = new ReadableStream<Uint8Array>({
             start(controller) {
@@ -160,6 +196,60 @@ describe('provider text client', () => {
         ]);
 
         expect(outcome).toMatch(/stopped responding/i);
+    });
+
+    it('enforces a total stream deadline even when a provider keeps sending heartbeats', async () => {
+        let interval: ReturnType<typeof setInterval> | undefined;
+        const body = new ReadableStream<Uint8Array>({
+            start(controller) {
+                interval = setInterval(() => controller.enqueue(new TextEncoder().encode(': keep-alive\n\n')), 5);
+            },
+            cancel() {
+                if (interval) clearInterval(interval);
+            },
+        });
+        const fetcher = vi.fn().mockResolvedValue(new Response(body, {
+            status: 200,
+            headers: { 'content-type': 'text/event-stream' },
+        }));
+        const client = createTextClient({
+            modelId: 'gemini-3.6-flash',
+            apiKey: 'test-key',
+            fetcher,
+            streamInactivityMs: 100,
+            totalRequestTimeoutMs: 30,
+        });
+
+        const consume = (async () => {
+            for await (const chunk of client.streamArtifact(brief, direction, [], new AbortController().signal)) void chunk;
+            return 'completed';
+        })().then(
+            () => 'completed',
+            (error: Error) => error.message,
+        );
+        const outcome = await Promise.race([
+            consume,
+            new Promise<string>((resolve) => setTimeout(() => resolve('still-pending'), 120)),
+        ]);
+
+        expect(outcome).toMatch(/did not finish within the allowed time.*partial draft was kept/i);
+    });
+
+    it('turns a streamed provider quota event into a useful failure', async () => {
+        const fetcher = vi.fn().mockResolvedValue(new Response([
+            'event: error\n',
+            'data: {"event_type":"error","error":{"code":429,"status":"RESOURCE_EXHAUSTED","message":"daily quota exhausted"}}\n\n',
+        ].join(''), {
+            status: 200,
+            headers: { 'content-type': 'text/event-stream' },
+        }));
+        const client = createTextClient({ modelId: 'gemini-3.6-flash', apiKey: 'test-key', fetcher });
+
+        const consume = async () => {
+            for await (const chunk of client.streamArtifact(brief, direction, [], new AbortController().signal)) void chunk;
+        };
+
+        await expect(consume()).rejects.toThrow(/Google quota limit.*AI Studio/i);
     });
 
     it('rejects output cut off by a provider token limit', async () => {

@@ -141,6 +141,11 @@
         border-radius: 16px;
     }
 
+    .input-field,
+    .input-field-wrap {
+        max-height: 104px;
+    }
+
     .composer-toolbar {
         align-items: flex-start;
     }

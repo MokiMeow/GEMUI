@@ -454,8 +454,25 @@ test('keeps long prompts readable and uses restrained composer controls', async 
 
     const prompt = page.getByRole('textbox', { name: 'Describe the interface to generate' });
     expect(await prompt.evaluate((element) => element.tagName)).toBe('TEXTAREA');
-    await prompt.fill('Create a calm portfolio dashboard with a detailed holdings table, clear risk indicators, a compact watchlist, and responsive navigation that remains easy to scan on a laptop.');
-    expect(await prompt.evaluate((element) => element.scrollHeight > 46 && getComputedStyle(element).whiteSpace === 'pre-wrap')).toBe(true);
+    await prompt.fill('Create a calm portfolio dashboard with a detailed holdings table, clear risk indicators, a compact watchlist, and responsive navigation that remains easy to scan on a laptop. '.repeat(10));
+    expect(await prompt.evaluate((element) => (
+        element.scrollHeight > element.clientHeight
+        && element.clientHeight <= 120
+        && getComputedStyle(element).whiteSpace === 'pre-wrap'
+        && getComputedStyle(element).overflowY === 'auto'
+    ))).toBe(true);
+
+    await page.getByRole('button', { name: 'Prompt and theme options' }).click();
+    const optionsDialog = page.getByRole('dialog', { name: 'Prompt and theme options' });
+    await expect(optionsDialog).toBeVisible();
+    const [optionsBox, composerBox] = await Promise.all([
+        optionsDialog.boundingBox(),
+        page.locator('.input-container').boundingBox(),
+    ]);
+    expect(optionsBox).not.toBeNull();
+    expect(composerBox).not.toBeNull();
+    expect((optionsBox?.y || 0) + (optionsBox?.height || 0)).toBeLessThanOrEqual(composerBox?.y || 0);
+    await page.getByRole('button', { name: 'Prompt and theme options' }).click();
 
     await page.locator('.stage-container').click({ position: { x: 300, y: 260 } });
     const inputContainer = page.locator('.input-container');
